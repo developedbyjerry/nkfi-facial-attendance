@@ -35,5 +35,5 @@ SELECT c.*,
   FROM courses c;
 
 -- On a Capture Device: whether a Class Session was opened outside every Lecture Slot of
--- its Course, as a make-up or extra lecture.
+-- its Course, as a make-up or extra Class Session.
 ALTER TABLE class_sessions ADD COLUMN outside_timetable INTEGER NOT NULL DEFAULT 0;
