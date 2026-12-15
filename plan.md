@@ -47,12 +47,12 @@ nkfi-facial-attendance/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
 │   │   ├── vectors.py             # cosine similarity; vectors to and from bytes
-│   │   ├── matcher.py             # match thresholds (#9); uncertain matches (later, #11)
+│   │   ├── matcher.py             # match bands and their thresholds: confident, borderline, ambiguous, unknown (#11)
 │   │   ├── liveness.py            # #10 head-turn Liveness Check, its settings in LivenessRules
 │   │   └── models/                # ONNX files, git-ignored, fetched by scripts/fetch_models.py
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
 │   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
-│   ├── class_sessions/            # #9 Class Session, Attendance Mark; Manual Mark (later, #11)
+│   ├── class_sessions/            # #9 Class Session, Attendance Mark; uncertain matches, Manual Mark (#11)
 │   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules
 │   ├── session_files/             # (later, #12) Session File export and handover
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
@@ -115,7 +115,7 @@ Dependency rules:
 | #8 ✅ | Capture Device registration, Capture Pack | `devices/`, `machine/` (Capture Device role), `directory/` and `enrollment/` (what a pack holds) |
 | #9 ✅ | Run a Class Session | `class_sessions/`, `face/matcher.py`, `devices/` (the pack carries the Lecturer PIN's hash) |
 | #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
-| #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py` |
+| #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
 | #12 | Session File handover | `session_files/` |
 | #13 | Attendance Rate, Exam Eligibility | `reports/` |
 | #14 | Corrections, Void and Paper Class Sessions | `corrections/` |

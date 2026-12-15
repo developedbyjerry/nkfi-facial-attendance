@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from nkfi_attendance.face.engine import FaceObservation  # noqa: E402
 from nkfi_attendance.face.liveness import LivenessChecks, LivenessRules  # noqa: E402
-from nkfi_attendance.face.matcher import MatchRules, confident_match  # noqa: E402
+from nkfi_attendance.face.matcher import MatchRules, match  # noqa: E402
 from nkfi_attendance.face.vectors import similarity  # noqa: E402
 from nkfi_attendance.face.yunet_sface import YuNetSFace, models_present  # noqa: E402
 
@@ -141,7 +141,7 @@ def _time_matching(report: Report, pool: int) -> None:
         ]
     for photo in report.photos:
         started = time.perf_counter()
-        confident_match(photo.face, candidates, MatchRules())
+        match(photo.face, candidates, MatchRules())
         report.match_seconds.append(time.perf_counter() - started)
 
 

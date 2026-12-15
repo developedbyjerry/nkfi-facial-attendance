@@ -4,14 +4,18 @@ A Lecturer opens a Class Session for one of their Courses running today, with th
 PIN, checked against the hash in the loaded Capture Pack. The Students registered on the
 Course at that moment are the ones it expects. Each camera frame goes through the Face
 Engine; once the face passes the Liveness Check (#10), the matcher looks for it among the
-expected Students, and a confident match marks that Student Present, once. Closing marks
-every other expected Student Absent, and a closed Class Session never changes here again.
+expected Students. A confident match marks that Student Present, once; an uncertain one
+(#11) waits for the Lecturer to confirm which Student it is, or none. When recognition fails
+for a Student who is there, the Lecturer sets a Manual Mark with a reason and their PIN.
+Closing marks every other expected Student Absent, and a closed Class Session never changes
+here again.
 
 Every mark is written as it happens, so an open Class Session survives a restart.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -22,7 +26,7 @@ from nkfi_attendance.db.database import Database
 from nkfi_attendance.devices.service import PackContents, PackCourseRun, PackStudent
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.face.liveness import LivenessChecks, Progress
-from nkfi_attendance.face.matcher import MatchRules, confident_match
+from nkfi_attendance.face.matcher import MatchRules, match
 from nkfi_attendance.timetable.service import DAYS
 
 
@@ -43,6 +47,30 @@ class Closed(Exception):
     pass
 
 
+class NothingToConfirm(Exception):
+    """No uncertain match is waiting for the Lecturer."""
+
+
+@dataclass  # not frozen: Python sets an exception's __traceback__
+class NotShown(Exception):
+    """The Lecturer chose a Student who wasn't shown for the uncertain match."""
+
+    name: str
+
+
+class NotExpected(Exception):
+    """The Class Session doesn't expect that Student."""
+
+
+@dataclass
+class AlreadyPresent(Exception):
+    name: str
+
+
+class NoPhoto(Exception):
+    """The Student has no enrollment photo in the Capture Pack."""
+
+
 Status = Literal["present", "absent"]
 
 
@@ -56,6 +84,14 @@ class ExpectedStudent:
     name: str
     status: Status | None
     marked_at: datetime | None
+    # Present because the Lecturer confirmed an uncertain match.
+    confirmed: bool = False
+    # Present by a Manual Mark, for this reason.
+    manual_reason: str | None = None
+
+    @property
+    def manual(self) -> bool:
+        return self.manual_reason is not None
 
 
 @dataclass(frozen=True)
@@ -89,6 +125,7 @@ ScanResult = Literal[
     "checking_liveness",
     "liveness_failed",
     "not_recognised",
+    "needs_confirmation",
     "marked",
     "already_marked",
 ]
@@ -101,6 +138,8 @@ class Scan:
     session: ClassSession
     # Set while the Liveness Check is under way or has just failed.
     liveness: Progress | None = None
+    # For needs_confirmation: the Students the face might be, closest first.
+    candidates: tuple[ExpectedStudent, ...] = ()
 
 
 def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
@@ -199,7 +238,8 @@ def get_class_session(db: Database, pack: PackContents, session_id: int) -> Clas
         if row is None:
             raise NotFound
         marks = conn.execute(
-            "SELECT e.student_id, m.status, m.marked_at FROM expected_students e"
+            "SELECT e.student_id, m.status, m.marked_at, m.confirmed, m.manual_reason"
+            " FROM expected_students e"
             " LEFT JOIN attendance_marks m USING (class_session_id, student_id)"
             " WHERE e.class_session_id = ?",
             (session_id,),
@@ -254,17 +294,113 @@ def scan(
         for s in session.students
         if (student := pack.students.get(s.id))
     }
-    match = confident_match(face, candidates, rules)
-    if match is None:
+    found = match(face, candidates, rules)
+    if found.band == "unknown":
         return Scan("not_recognised", None, session)
+    if found.band == "confident":
+        return _mark_present(db, pack, session_id, found.candidates[0].student_id, now)
+    ids = [c.student_id for c in found.candidates]
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO uncertain_matches VALUES (?, ?, ?)",
+            (session_id, json.dumps(ids), now.isoformat()),
+        )
+    shown = tuple(s for i in ids for s in session.students if s.id == i)
+    return Scan("needs_confirmation", None, session, candidates=shown)
+
+
+def confirm(
+    db: Database, pack: PackContents, session_id: int, student_id: int, now: datetime
+) -> Scan:
+    """The Lecturer says the uncertain match is `student_id`, one of the Students shown."""
+    session = _open(db, pack, session_id)
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT student_ids FROM uncertain_matches WHERE class_session_id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise NothingToConfirm
+        if student_id not in json.loads(row["student_ids"]):
+            raise NotShown(_name(session, student_id))
+        conn.execute("DELETE FROM uncertain_matches WHERE class_session_id = ?", (session_id,))
+    return _mark_present(db, pack, session_id, student_id, now, confirmed=True)
+
+
+def reject(db: Database, pack: PackContents, session_id: int) -> None:
+    """The Lecturer says the uncertain match is none of the Students shown."""
+    _open(db, pack, session_id)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM uncertain_matches WHERE class_session_id = ?", (session_id,))
+
+
+def manual_mark(
+    db: Database,
+    access: Access,
+    pack: PackContents,
+    session_id: int,
+    student_id: int,
+    reason: str,
+    pin: str,
+    now: datetime,
+) -> ClassSession:
+    """Mark an expected Student Present by hand, with the Lecturer's reason and PIN."""
+    session = _open(db, pack, session_id)
+    access.check_lecturer_pin_on_device(pack.lecturer_pin_hash, pin, now)
+    student = next((s for s in session.students if s.id == student_id), None)
+    if student is None:
+        raise NotExpected
+    if student.status == "present":
+        raise AlreadyPresent(student.name)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO attendance_marks"
+            " (class_session_id, student_id, status, marked_at, manual_reason)"
+            " VALUES (?, ?, 'present', ?, ?)",
+            (session_id, student_id, now.isoformat(), reason),
+        )
+    return get_class_session(db, pack, session_id)
+
+
+def face_photo(db: Database, pack: PackContents, session_id: int, student_id: int) -> bytes:
+    """The enrollment photo of a Student the Class Session expects, for the Lecturer to
+    compare faces."""
+    session = get_class_session(db, pack, session_id)
+    if not any(s.id == student_id for s in session.students):
+        raise NotExpected
+    student = pack.students.get(student_id)
+    if student is None or student.photo is None:
+        raise NoPhoto
+    return student.photo
+
+
+def _open(db: Database, pack: PackContents, session_id: int) -> ClassSession:
+    session = get_class_session(db, pack, session_id)
+    if session.closed_at is not None:
+        raise Closed
+    return session
+
+
+def _name(session: ClassSession, student_id: int) -> str:
+    return next((s.name for s in session.students if s.id == student_id), "That Student")
+
+
+def _mark_present(
+    db: Database,
+    pack: PackContents,
+    session_id: int,
+    student_id: int,
+    now: datetime,
+    confirmed: bool = False,
+) -> Scan:
     with db.connect() as conn:
         added = conn.execute(
             "INSERT OR IGNORE INTO attendance_marks"
-            " (class_session_id, student_id, status, marked_at) VALUES (?, ?, 'present', ?)",
-            (session_id, match.student_id, now.isoformat()),
+            " (class_session_id, student_id, status, marked_at, confirmed)"
+            " VALUES (?, ?, 'present', ?, ?)",
+            (session_id, student_id, now.isoformat(), confirmed),
         ).rowcount
     session = get_class_session(db, pack, session_id)
-    student = next(s for s in session.students if s.id == match.student_id)
+    student = next(s for s in session.students if s.id == student_id)
     return Scan("marked" if added else "already_marked", student, session)
 
 
@@ -288,6 +424,7 @@ def close(db: Database, pack: PackContents, session_id: int, now: datetime) -> C
         conn.execute(
             "UPDATE class_sessions SET closed_at = ? WHERE id = ?", (now.isoformat(), session_id)
         )
+        conn.execute("DELETE FROM uncertain_matches WHERE class_session_id = ?", (session_id,))
     return get_class_session(db, pack, session_id)
 
 
@@ -302,6 +439,8 @@ def _expected(row: sqlite3.Row, student: PackStudent | None) -> ExpectedStudent:
         student.name if student else "A Student no longer in the Capture Pack",
         row["status"],
         datetime.fromisoformat(row["marked_at"]) if row["marked_at"] else None,
+        bool(row["confirmed"]),
+        row["manual_reason"],
     )
 
 
