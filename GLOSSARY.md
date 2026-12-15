@@ -112,6 +112,10 @@ _Avoid_: Server, master PC, office PC
 A laptop (and later a phone), registered by the **HOD** with the **Central PC**, that a **Lecturer** uses to run **Class Sessions** offline and then hand them back.
 _Avoid_: Client, scanner, terminal
 
+**Capture Pack**:
+The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses**.
+_Avoid_: Roster file, sync pack, face pack
+
 **Session File**:
 The file a **Capture Device** produces for one closed **Class Session**, which the **Central PC** imports. Importing it twice has no further effect.
 _Avoid_: Sync file, upload, export
