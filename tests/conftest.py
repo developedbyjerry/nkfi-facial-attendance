@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from nkfi_attendance.app import create_app
 from nkfi_attendance.deps import get_clock, get_face_engine
+from nkfi_attendance.devices.keystore import PlainKeyStore
 from tests.fakes import FakeClock, FakeFaceEngine
 
 TEST_SCRYPT_COST = 2**4
@@ -22,14 +24,32 @@ def face_engine() -> FakeFaceEngine:
     return FakeFaceEngine()
 
 
-@pytest.fixture
-def client(tmp_path, clock, face_engine) -> Iterator[TestClient]:
-    # Cheap PIN hashing and no waiting for the disk keep the suite fast.
-    # test_access covers the production settings once.
-    app = create_app(data_dir=tmp_path, scrypt_cost=TEST_SCRYPT_COST, durable_writes=False)
+def machine(data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine) -> TestClient:
+    """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing and no
+    waiting for the disk keep the suite fast; test_access covers the production settings, and
+    test_devices covers Windows DPAPI."""
+    app = create_app(
+        data_dir=data_dir,
+        scrypt_cost=TEST_SCRYPT_COST,
+        durable_writes=False,
+        key_store=PlainKeyStore(),
+    )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine
-    with TestClient(app) as c:
+    return TestClient(app)
+
+
+@pytest.fixture
+def client(tmp_path, clock, face_engine) -> Iterator[TestClient]:
+    with machine(tmp_path, clock, face_engine) as c:
+        yield c
+
+
+@pytest.fixture
+def capture_device(tmp_path, clock, face_engine) -> Iterator[TestClient]:
+    """A second machine in the same process: a Lecturer's laptop set up as a Capture Device."""
+    with machine(tmp_path / "capture-device", clock, face_engine) as c:
+        assert c.post("/api/setup", json={"role": "capture_device"}).status_code == 201
         yield c
 
 

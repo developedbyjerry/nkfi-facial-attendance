@@ -1,12 +1,21 @@
 <script lang="ts">
+  import type { Role } from "../lib/api";
+
   type Props = {
+    /** This machine's job, once it is set up. */
+    role: Role | null;
     /** Show the HOD's own controls, once a HOD is logged in. */
     loggedIn: boolean;
     onChangePin: () => void;
     onLogOut: () => void;
   };
 
-  let { loggedIn, onChangePin, onLogOut }: Props = $props();
+  let { role, loggedIn, onChangePin, onLogOut }: Props = $props();
+
+  const ROLE_NAMES: Record<Role, string> = {
+    central_pc: "Central PC",
+    capture_device: "Capture Device",
+  };
 </script>
 
 <header class="masthead">
@@ -16,7 +25,9 @@
     <span class="wordmark-name">Attendance register</span>
     <span class="wordmark-ko" lang="ko">출석부</span>
   </div>
-  <p class="machine-role">Central PC</p>
+  {#if role}
+    <p class="machine-role">{ROLE_NAMES[role]}</p>
+  {/if}
   {#if loggedIn}
     <nav class="hod-nav" aria-label="HOD">
       <button type="button" class="quiet" onclick={onChangePin}>Change PIN</button>

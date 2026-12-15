@@ -1,4 +1,4 @@
-<!-- Which screen the Central PC shows, and the moves between screens. -->
+<!-- Which screen this machine shows, and the moves between screens. -->
 <script lang="ts">
   import { onMount } from "svelte";
 
@@ -14,10 +14,13 @@
     type Department,
     type DepartmentRef,
     type FaceEnrollment,
+    type Role,
     type Semester,
     type Student,
   } from "./lib/api";
   import { say } from "./lib/notice.svelte";
+  import CaptureDevice from "./views/CaptureDevice.svelte";
+  import CaptureDevices from "./views/CaptureDevices.svelte";
   import ChangePin from "./views/ChangePin.svelte";
   import Departments from "./views/Departments.svelte";
   import Courses from "./views/Courses.svelte";
@@ -35,6 +38,7 @@
   type Screen =
     | { name: "loading" }
     | { name: "setup" }
+    | { name: "capture-device" } // a Lecturer's laptop: its only screen until #9
     | { name: "departments" }
     | { name: "pin"; chosen: Department } // chosen, not logged in yet
     | { name: "lecturer-pin" }
@@ -51,13 +55,19 @@
       };
 
   let screen = $state<Screen>({ name: "loading" });
+  let role = $state<Role | null>(null);
   /** Every screen that has a department in it belongs to a logged-in HOD. */
   const loggedIn = $derived("department" in screen);
 
   async function start(): Promise<void> {
     const setup = await getSetup();
+    role = setup.role;
     if (!setup.configured) {
       screen = { name: "setup" };
+      return;
+    }
+    if (role === "capture_device") {
+      screen = { name: "capture-device" };
       return;
     }
     if (hodToken.get()) {
@@ -93,12 +103,19 @@
   }
 </script>
 
-<Masthead {loggedIn} onChangePin={changePin} onLogOut={logOutHod} />
+<Masthead {role} {loggedIn} onChangePin={changePin} onLogOut={logOutHod} />
 
 <main class="page">
   <Notice />
   {#if screen.name === "setup"}
-    <Setup onDone={() => (screen = { name: "departments" })} />
+    <Setup
+      onDone={(chosen) => {
+        role = chosen;
+        screen = chosen === "capture_device" ? { name: "capture-device" } : { name: "departments" };
+      }}
+    />
+  {:else if screen.name === "capture-device"}
+    <CaptureDevice />
   {:else if screen.name === "departments"}
     <Departments
       onChoose={(chosen) => go({ name: "pin", chosen })}
@@ -125,6 +142,8 @@
       />
     {:else if screen.name === "courses"}
       <Courses onBack={home} />
+    {:else if screen.name === "devices"}
+      <CaptureDevices onBack={home} />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}

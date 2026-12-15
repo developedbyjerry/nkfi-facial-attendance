@@ -13,6 +13,8 @@ from nkfi_attendance.access.service import DEFAULT_SCRYPT_COST
 from nkfi_attendance.clock import Clock, SystemClock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import get_face_engine
+from nkfi_attendance.devices.keystore import KeyStore, default_key_store
+from nkfi_attendance.devices.routes import router as devices_router
 from nkfi_attendance.directory.routes import router as directory_router
 from nkfi_attendance.enrollment.routes import router as enrollment_router
 from nkfi_attendance.enrollment.service import EnrollmentRules
@@ -38,6 +40,7 @@ def create_app(
     scrypt_cost: int = DEFAULT_SCRYPT_COST,
     durable_writes: bool = True,
     enrollment_rules: EnrollmentRules | None = None,
+    key_store: KeyStore | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
@@ -45,6 +48,7 @@ def create_app(
     app.state.face_engine = face_engine or NoFaceEngine()
     app.state.scrypt_cost = scrypt_cost
     app.state.enrollment_rules = enrollment_rules or EnrollmentRules()
+    app.state.key_store = key_store or default_key_store()
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):
@@ -54,6 +58,7 @@ def create_app(
     app.include_router(directory_router)
     app.include_router(access_router)
     app.include_router(enrollment_router)
+    app.include_router(devices_router)
 
     # Registered last, so every /api route above takes precedence.
     if (UI_DIR / "index.html").is_file():

@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     # The Face Engine (ADR-0002): YuNet + SFace through onnxruntime, frames decoded by Pillow.
+    "cryptography>=44.0",
     "numpy>=2.0",
     "onnxruntime>=1.18",
     "pillow>=10.0",

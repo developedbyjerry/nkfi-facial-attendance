@@ -1,4 +1,4 @@
-"""Machine: which role this computer plays (Central PC, later Capture Device)."""
+"""Machine: which role this computer plays, the Central PC or a Capture Device."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from nkfi_attendance.db.database import Database
 from nkfi_attendance.directory import service as directory
 
 CENTRAL_PC = "central_pc"
-Role = Literal["central_pc"]
+CAPTURE_DEVICE = "capture_device"
+Role = Literal["central_pc", "capture_device"]
 
 
 class AlreadySetUp(Exception):
