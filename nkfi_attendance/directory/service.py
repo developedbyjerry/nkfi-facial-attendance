@@ -2,13 +2,16 @@
 and the Course Registrations that say which Students each Course expects.
 
 Every function takes the logged-in HOD's Department and touches only its records; anything
-else raises NotFound, as if it did not exist. General Studies is the one exception: it has no
-Students of its own, so it sees and registers every Department's Students.
+else raises NotFound, as if it did not exist. A Course is taught to the Students of the
+Departments it names: its own by default, but any Department can teach other Departments'
+Students, such as Computer Science's ICT 101 for Welding/Fabrication. General Studies has no
+Students of its own, teaches every Department's, and sees them all.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -24,6 +27,7 @@ DEPARTMENTS = [
 ]
 
 GENERAL_STUDIES = "GNS"
+STUDENT_DEPARTMENTS = tuple(code for code, _ in DEPARTMENTS if code != GENERAL_STUDIES)
 
 Level = Literal["ND I", "ND II"]
 
@@ -132,13 +136,38 @@ class Course:
     code: str
     title: str
     level: Level
+    # The Departments whose Students it is taught to, in DEPARTMENTS order
+    # (read through the courses_with_audience view).
+    taught_to: tuple[str, ...]
+
+
+def _in_order(departments: Iterable[str]) -> tuple[str, ...]:
+    chosen = set(departments)
+    return tuple(code for code in STUDENT_DEPARTMENTS if code in chosen)
 
 
 def _course(row: sqlite3.Row) -> Course:
-    return Course(row["id"], row["department"], row["code"], row["title"], row["level"])
+    taught_to = _in_order((row["taught_to"] or "").split(","))
+    return Course(row["id"], row["department"], row["code"], row["title"], row["level"], taught_to)
 
 
-def create_course(db: Database, department: str, code: str, title: str, level: Level) -> Course:
+def default_audience(department: str) -> tuple[str, ...]:
+    """Who a new Course is taught to unless the HOD says otherwise."""
+    return STUDENT_DEPARTMENTS if department == GENERAL_STUDIES else (department,)
+
+
+def create_course(
+    db: Database,
+    department: str,
+    code: str,
+    title: str,
+    level: Level,
+    taught_to: Iterable[str] | None = None,
+) -> Course:
+    """`taught_to` names Departments with Students; unknown codes raise UnknownDepartment."""
+    audience = _in_order(taught_to) if taught_to is not None else default_audience(department)
+    if not audience or set(taught_to or ()) - set(STUDENT_DEPARTMENTS):
+        raise UnknownDepartment(",".join(taught_to or ()))
     with db.connect() as conn:
         try:
             cur = conn.execute(
@@ -147,13 +176,18 @@ def create_course(db: Database, department: str, code: str, title: str, level: L
             )
         except sqlite3.IntegrityError:
             raise Duplicate from None
-    return Course(_new_id(cur), department, code, title, level)
+        conn.executemany(
+            "INSERT INTO course_audiences (course_id, department) VALUES (?, ?)",
+            [(cur.lastrowid, d) for d in audience],
+        )
+    return Course(_new_id(cur), department, code, title, level, audience)
 
 
 def list_courses(db: Database, department: str) -> list[Course]:
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM courses WHERE department = ? ORDER BY code", (department,)
+            "SELECT * FROM courses_with_audience WHERE department = ? ORDER BY code",
+            (department,),
         ).fetchall()
     return [_course(r) for r in rows]
 
@@ -216,7 +250,7 @@ def _check_own(conn: sqlite3.Connection, sql: str, record_id: int, department: s
         raise NotFound
 
 
-def _check_semester(conn: sqlite3.Connection, department: str, semester_id: int) -> None:
+def check_semester(conn: sqlite3.Connection, department: str, semester_id: int) -> None:
     _check_own(
         conn, "SELECT 1 FROM semesters WHERE id = ? AND department = ?", semester_id, department
     )
@@ -226,11 +260,11 @@ def _check_course(conn: sqlite3.Connection, department: str, course_id: int) -> 
     _check_own(conn, "SELECT 1 FROM courses WHERE id = ? AND department = ?", course_id, department)
 
 
-def _check_semester_course(
+def check_semester_course(
     conn: sqlite3.Connection, department: str, semester_id: int, course_id: int
 ) -> None:
     """Raise NotFound unless the HOD's Semester runs the HOD's Course."""
-    _check_semester(conn, department, semester_id)
+    check_semester(conn, department, semester_id)
     runs = conn.execute(
         "SELECT 1 FROM semester_courses WHERE semester_id = ? AND course_id = ?",
         (semester_id, course_id),
@@ -242,7 +276,7 @@ def _check_semester_course(
 def add_course_to_semester(db: Database, department: str, semester_id: int, course_id: int) -> None:
     """The Semester runs this Course. Adding it again changes nothing."""
     with db.connect() as conn:
-        _check_semester(conn, department, semester_id)
+        check_semester(conn, department, semester_id)
         _check_course(conn, department, course_id)
         conn.execute(
             "INSERT OR IGNORE INTO semester_courses (semester_id, course_id) VALUES (?, ?)",
@@ -252,14 +286,14 @@ def add_course_to_semester(db: Database, department: str, semester_id: int, cour
 
 def semester_courses(db: Database, department: str, semester_id: int) -> list[SemesterCourse]:
     with db.connect() as conn:
-        _check_semester(conn, department, semester_id)
+        check_semester(conn, department, semester_id)
         rows = conn.execute(
             """
             SELECT c.*, l.id AS lecturer_id, l.name AS lecturer_name,
                    (SELECT COUNT(*) FROM course_registrations r
                      WHERE r.semester_id = sc.semester_id AND r.course_id = c.id) AS registered
               FROM semester_courses sc
-              JOIN courses c ON c.id = sc.course_id
+              JOIN courses_with_audience c ON c.id = sc.course_id
               LEFT JOIN lecturers l ON l.id = sc.lecturer_id
              WHERE sc.semester_id = ?
              ORDER BY c.code
@@ -281,7 +315,7 @@ def assign_lecturer(
 ) -> None:
     """Make `lecturer_id` the Course's one Lecturer for the Semester, replacing any other."""
     with db.connect() as conn:
-        _check_semester_course(conn, department, semester_id, course_id)
+        check_semester_course(conn, department, semester_id, course_id)
         _check_own(
             conn,
             "SELECT 1 FROM lecturers WHERE id = ? AND department = ?",
@@ -320,7 +354,7 @@ def courses_taught_by(
             SELECT s.id AS semester_id, s.name AS semester_name, s.starts_on, s.ends_on, c.*
               FROM semester_courses sc
               JOIN semesters s ON s.id = sc.semester_id
-              JOIN courses c ON c.id = sc.course_id
+              JOIN courses_with_audience c ON c.id = sc.course_id
              WHERE sc.lecturer_id = ? AND s.department = ? AND s.ends_on >= ?
              ORDER BY s.starts_on, c.code
             """,
@@ -417,17 +451,35 @@ def visible_student(db: Database, department: str, student_id: int) -> Student:
     return student
 
 
-def _check_registrable(conn: sqlite3.Connection, department: str, student_id: int) -> None:
-    if sees_every_department(department):
-        if conn.execute("SELECT 1 FROM students WHERE id = ?", (student_id,)).fetchone() is None:
-            raise NotFound
-    else:
-        _check_own(
-            conn,
-            "SELECT 1 FROM students WHERE id = ? AND department = ?",
-            student_id,
-            department,
-        )
+def _check_registrable(conn: sqlite3.Connection, course_id: int, student_id: int) -> None:
+    """A Student from one of the Departments the Course is taught to."""
+    row = conn.execute(
+        """
+        SELECT 1 FROM students s
+          JOIN course_audiences a ON a.department = s.department AND a.course_id = ?
+         WHERE s.id = ?
+        """,
+        (course_id, student_id),
+    ).fetchone()
+    if row is None:
+        raise NotFound
+
+
+def registrable_students(
+    db: Database, department: str, semester_id: int, course_id: int
+) -> list[Student]:
+    """Every Student the Course can register, from the Departments it is taught to."""
+    with db.connect() as conn:
+        check_semester_course(conn, department, semester_id, course_id)
+        rows = conn.execute(
+            """
+            SELECT s.* FROM students s
+              JOIN course_audiences a ON a.department = s.department AND a.course_id = ?
+             ORDER BY s.matric_number
+            """,
+            (course_id,),
+        ).fetchall()
+    return [_student(r) for r in rows]
 
 
 # --- Course Registrations ------------------------------------------------------------
@@ -443,7 +495,7 @@ def list_course_registrations(
     db: Database, department: str, semester_id: int, course_id: int
 ) -> list[CourseRegistration]:
     with db.connect() as conn:
-        _check_semester_course(conn, department, semester_id, course_id)
+        check_semester_course(conn, department, semester_id, course_id)
         rows = conn.execute(
             """
             SELECT s.*, r.registered_at FROM course_registrations r
@@ -461,27 +513,21 @@ def list_course_registrations(
 def prefill_course_registrations(
     db: Database, department: str, semester_id: int, course_id: int, now: datetime
 ) -> int:
-    """Register every Student at the Course's Level: the Course's own Department's Students,
-    or every Department's for a General Studies Course. Returns how many were added;
-    Students already registered keep their registration date."""
+    """Register every Student at the Course's Level from the Departments it is taught to.
+    Returns how many were added; Students already registered keep their registration date."""
     with db.connect() as conn:
-        _check_semester_course(conn, department, semester_id, course_id)
+        check_semester_course(conn, department, semester_id, course_id)
         cur = conn.execute(
             """
             INSERT OR IGNORE INTO course_registrations
                    (semester_id, course_id, student_id, registered_at)
             SELECT :semester, c.id, s.id, :now
               FROM courses c
-              JOIN students s ON s.level = c.level
-                             AND (c.department = :gns OR s.department = c.department)
+              JOIN course_audiences a ON a.course_id = c.id
+              JOIN students s ON s.level = c.level AND s.department = a.department
              WHERE c.id = :course
             """,
-            {
-                "semester": semester_id,
-                "course": course_id,
-                "now": now.isoformat(),
-                "gns": GENERAL_STUDIES,
-            },
+            {"semester": semester_id, "course": course_id, "now": now.isoformat()},
         )
     return cur.rowcount
 
@@ -496,8 +542,8 @@ def add_course_registration(
 ) -> None:
     """Register one Student, such as a Carryover Student. Registering twice changes nothing."""
     with db.connect() as conn:
-        _check_semester_course(conn, department, semester_id, course_id)
-        _check_registrable(conn, department, student_id)
+        check_semester_course(conn, department, semester_id, course_id)
+        _check_registrable(conn, course_id, student_id)
         conn.execute(
             "INSERT OR IGNORE INTO course_registrations VALUES (?, ?, ?, ?)",
             (semester_id, course_id, student_id, now.isoformat()),
@@ -509,7 +555,7 @@ def remove_course_registration(
 ) -> None:
     """Registering the Student again later starts a new registration date."""
     with db.connect() as conn:
-        _check_semester_course(conn, department, semester_id, course_id)
+        check_semester_course(conn, department, semester_id, course_id)
         conn.execute(
             "DELETE FROM course_registrations"
             " WHERE semester_id = ? AND course_id = ? AND student_id = ?",

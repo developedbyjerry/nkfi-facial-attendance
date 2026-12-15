@@ -98,7 +98,13 @@ def list_courses(department: HodDepartment, db: Db):
 @router.post("/courses", status_code=201)
 def create_course(body: CourseRequest, department: HodDepartment, db: Db):
     try:
-        c = service.create_course(db, department, body.code, body.title, body.level)
+        c = service.create_course(db, department, body.code, body.title, body.level, body.taught_to)
+    except service.UnknownDepartment:
+        raise HTTPException(
+            422,
+            "Choose who the Course is taught to from Departments with Students:"
+            f" {', '.join(service.STUDENT_DEPARTMENTS)}",
+        ) from None
     except service.Duplicate:
         raise HTTPException(
             409,
@@ -214,6 +220,16 @@ def list_course_registrations(semester_id: int, course_id: int, department: HodD
     except service.NotFound:
         raise not_found() from None
     return [{**asdict(r.student), "registered_at": r.registered_at.isoformat()} for r in rows]
+
+
+@router.get(SEMESTER_COURSE + "/students")
+def registrable_students(semester_id: int, course_id: int, department: HodDepartment, db: Db):
+    """The Students the Course can register: those of the Departments it is taught to."""
+    try:
+        students = service.registrable_students(db, department, semester_id, course_id)
+    except service.NotFound:
+        raise not_found() from None
+    return [asdict(s) for s in students]
 
 
 @router.post(COURSE_REGISTRATIONS + "/prefill")

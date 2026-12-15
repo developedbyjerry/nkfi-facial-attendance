@@ -133,7 +133,15 @@ export type Level = "ND I" | "ND II";
 export const LEVELS: Level[] = ["ND I", "ND II"];
 
 export type Semester = { id: number; name: string; starts_on: string; ends_on: string };
-export type Course = { id: number; department: string; code: string; title: string; level: Level };
+export type Course = {
+  id: number;
+  department: string;
+  code: string;
+  title: string;
+  level: Level;
+  /** The Departments whose Students it is taught to. */
+  taught_to: string[];
+};
 export type Lecturer = { id: number; name: string };
 export type Student = {
   id: number;
@@ -152,8 +160,12 @@ export const createSemester = (semester: Omit<Semester, "id">) =>
 
 export const listCourses = () => api<Course[]>("GET", "/api/courses");
 
-export const createCourse = (course: { code: string; title: string; level: Level }) =>
-  api<Course>("POST", "/api/courses", course);
+export const createCourse = (course: {
+  code: string;
+  title: string;
+  level: Level;
+  taught_to?: string[];
+}) => api<Course>("POST", "/api/courses", course);
 
 export const listLecturers = () => api<Lecturer[]>("GET", "/api/lecturers");
 
@@ -187,6 +199,35 @@ export const assignLecturer = (semesterId: number, courseId: number, lecturerId:
   api<null>("PUT", `${semesterCoursePath(semesterId, courseId)}/lecturer`, {
     lecturer_id: lecturerId,
   });
+
+/** The Students a Course can register: those of the Departments it is taught to. */
+export const registrableStudents = (semesterId: number, courseId: number) =>
+  api<Student[]>("GET", `${semesterCoursePath(semesterId, courseId)}/students`);
+
+// --- Timetable (#28) ---------------------------------------------------------------------
+
+export type Day = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
+
+/** A weekly lecture: a day and local wall-clock times, HH:MM. */
+export type SlotTimes = { day: Day; starts_at: string; ends_at: string };
+
+export type LectureSlot = SlotTimes & {
+  id: number;
+  course: { id: number; code: string; title: string };
+  lecturer: Lecturer | null;
+};
+
+export const getTimetable = (semesterId: number) =>
+  api<{ lecture_slots: LectureSlot[] }>("GET", `/api/semesters/${semesterId}/timetable`);
+
+export const addLectureSlot = (semesterId: number, courseId: number, times: SlotTimes) =>
+  api<LectureSlot>("POST", `${semesterCoursePath(semesterId, courseId)}/lecture-slots`, times);
+
+export const moveLectureSlot = (semesterId: number, slotId: number, times: SlotTimes) =>
+  api<LectureSlot>("PUT", `/api/semesters/${semesterId}/lecture-slots/${slotId}`, times);
+
+export const removeLectureSlot = (semesterId: number, slotId: number) =>
+  api<null>("DELETE", `/api/semesters/${semesterId}/lecture-slots/${slotId}`);
 
 export const listCourseRegistrations = (semesterId: number, courseId: number) =>
   api<CourseRegistration[]>("GET", `${semesterCoursePath(semesterId, courseId)}/registrations`);
@@ -317,6 +358,9 @@ export type OfferedCourse = {
   semester: { id: number; name: string };
   course: { id: number; code: string; title: string };
   students: number;
+  lecture_slots: SlotTimes[];
+  /** One of its Lecture Slots is under way, or starts within 15 minutes. */
+  timetabled_now: boolean;
 };
 
 export type MarkedStudent = { id: number; matric_number: string; name: string };
@@ -335,6 +379,8 @@ export type ClassSession = {
   lecturer: Lecturer;
   opened_at: string;
   closed_at: string | null;
+  /** Opened outside every Lecture Slot of its Course: a make-up or extra lecture. */
+  outside_timetable: boolean;
   present: number;
   expected: number;
   marks: AttendanceMark[];

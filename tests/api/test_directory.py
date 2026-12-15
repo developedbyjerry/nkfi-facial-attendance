@@ -55,7 +55,7 @@ def test_hod_creates_a_course_for_their_department(central_pc, hod):
     r = central_pc.post("/api/courses", json=COM_111, headers=hod)
     assert r.status_code == 201
     assert central_pc.get("/api/courses", headers=hod).json() == [
-        {"id": r.json()["id"], "department": "CS", **COM_111}
+        {"id": r.json()["id"], "department": "CS", **COM_111, "taught_to": ["CS"]}
     ]
 
 
@@ -353,3 +353,77 @@ def test_other_hods_cannot_see_general_studies_registrations(central_pc, hod):
 
     r = central_pc.get(f"/api/semesters/{semester}/courses/{course}/registrations", headers=hod)
     assert r.status_code == 404
+
+
+# --- Courses taught to other Departments' Students (#28) ------------------------------
+
+
+def ict_101_for_welding(client, hod) -> tuple[int, int]:
+    """Computer Science runs ICT 101 for Welding/Fabrication's ND I Students."""
+    semester = client.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).json()["id"]
+    ict_101 = {"code": "ICT 101", "title": "Introduction to Computing", "level": "ND I"}
+    r = client.post("/api/courses", json={**ict_101, "taught_to": ["WF"]}, headers=hod)
+    assert r.status_code == 201, r.text
+    assert r.json()["taught_to"] == ["WF"]
+    assert add_to_semester(client, hod, semester, r.json()["id"]).status_code == 204
+    return semester, r.json()["id"]
+
+
+def test_a_course_is_taught_to_its_own_departments_students_unless_told_otherwise(central_pc, hod):
+    r = central_pc.post("/api/courses", json=COM_111, headers=hod)
+    gns = hod_of(central_pc, "GNS")
+    gns_101 = {"code": "GNS 101", "title": "Use of English I", "level": "ND I"}
+
+    assert r.json()["taught_to"] == ["CS"]
+    assert central_pc.post("/api/courses", json=gns_101, headers=gns).json()["taught_to"] == [
+        "CS",
+        "EE",
+        "WF",
+        "AUT",
+    ]
+
+
+def test_a_department_prefills_a_course_with_the_students_it_is_taught_to(central_pc, hod):
+    welding = hod_of(central_pc, "WF")
+    add_student(central_pc, welding, "ND/WF/24/001")
+    add_student(central_pc, welding, "ND/WF/23/050", level="ND II")
+    add_student(central_pc, hod, "ND/CS/24/001")
+    semester, course = ict_101_for_welding(central_pc, hod)
+
+    assert prefill(central_pc, hod, semester, course).json() == {"added": 1}
+    assert registrations(central_pc, hod, semester, course) == ["ND/WF/24/001"]
+
+
+def test_a_department_registers_one_student_from_a_department_its_course_is_taught_to(
+    central_pc, hod
+):
+    welder = add_student(central_pc, hod_of(central_pc, "WF"), "ND/WF/23/050", level="ND II")
+    electrician = add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+    semester, course = ict_101_for_welding(central_pc, hod)
+    path = f"/api/semesters/{semester}/courses/{course}/registrations"
+
+    assert central_pc.put(f"{path}/{welder}", headers=hod).status_code == 204
+    assert central_pc.put(f"{path}/{electrician}", headers=hod).status_code == 404
+    assert registrations(central_pc, hod, semester, course) == ["ND/WF/23/050"]
+
+
+def test_a_course_lists_the_students_it_can_register(central_pc, hod):
+    add_student(central_pc, hod_of(central_pc, "WF"), "ND/WF/24/001")
+    add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+    add_student(central_pc, hod, "ND/CS/24/001")
+    semester, course = ict_101_for_welding(central_pc, hod)
+
+    r = central_pc.get(f"/api/semesters/{semester}/courses/{course}/students", headers=hod)
+
+    assert r.status_code == 200, r.text
+    assert [s["matric_number"] for s in r.json()] == ["ND/WF/24/001"]
+    # Welding's HOD still owns the Student: Computer Science's own list is unchanged.
+    own = central_pc.get("/api/students", headers=hod).json()
+    assert [s["matric_number"] for s in own] == ["ND/CS/24/001"]
+
+
+def test_a_course_is_taught_only_to_departments_with_students(central_pc, hod):
+    ict_101 = {"code": "ICT 101", "title": "Introduction to Computing", "level": "ND I"}
+    for taught_to in (["GNS"], ["XYZ"], []):
+        r = central_pc.post("/api/courses", json={**ict_101, "taught_to": taught_to}, headers=hod)
+        assert r.status_code == 422, taught_to

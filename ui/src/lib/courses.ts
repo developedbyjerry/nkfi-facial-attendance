@@ -10,3 +10,19 @@ export function levelFromCode(code: string): Level | undefined {
   if (year === "2") return "ND II";
   return undefined;
 }
+
+/** The prefill button's words: whose Students at the Course's Level get registered. */
+export function prefillText(
+  course: { level: Level; taught_to: string[] },
+  departments: { code: string; name: string }[],
+): string {
+  const withStudents = departments.filter((d) => d.code !== "GNS");
+  if (withStudents.length > 0 && withStudents.every((d) => course.taught_to.includes(d.code))) {
+    return `Register every ${course.level} Student`;
+  }
+  const names = course.taught_to.map(
+    (code) => departments.find((d) => d.code === code)?.name ?? code,
+  );
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return `Register all ${list} ${course.level} Students`;
+}

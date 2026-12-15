@@ -70,6 +70,8 @@ class ClassSession:
     opened_at: datetime
     closed_at: datetime | None
     students: tuple[ExpectedStudent, ...]
+    # Opened outside every Lecture Slot of its Course: a make-up or extra lecture.
+    outside_timetable: bool = False
 
     @property
     def expected(self) -> int:
@@ -106,6 +108,28 @@ def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
     return [c for c in pack.courses if c.starts_on <= today <= c.ends_on]
 
 
+# A Lecturer opening a Class Session this soon before a Lecture Slot is opening that lecture.
+EARLY_MINUTES = 15
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def timetabled_now(run: PackCourseRun, now: datetime) -> bool:
+    """Whether one of the Course's Lecture Slots is under way on this laptop's clock, or
+    starts within EARLY_MINUTES."""
+    local = now.astimezone()
+    minute = local.hour * 60 + local.minute
+    return any(
+        slot.day == _DAYS[local.weekday()]
+        and _minutes(slot.starts_at) - EARLY_MINUTES <= minute < _minutes(slot.ends_at)
+        for slot in run.lecture_slots
+    )
+
+
+def _minutes(clock_time: str) -> int:
+    hours, minutes = clock_time.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
 def _local_date(now: datetime) -> date:
     """Today on this laptop's own clock (Lokoja is UTC+1): just after midnight it is
     already the next day there, though not yet in UTC."""
@@ -140,8 +164,8 @@ def open_class_session(
             raise AlreadyOpen(open_now["course_code"])
         session_id: int = conn.execute(
             "INSERT INTO class_sessions (semester_id, semester_name, course_id, course_code,"
-            " course_title, lecturer_id, lecturer_name, opened_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            " course_title, lecturer_id, lecturer_name, opened_at, outside_timetable)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 run.semester_id,
                 run.semester_name,
@@ -151,6 +175,7 @@ def open_class_session(
                 pack.lecturer.id,
                 pack.lecturer.name,
                 now.isoformat(),
+                bool(run.lecture_slots) and not timetabled_now(run, now),
             ),
         ).fetchone()["id"]
         conn.executemany(
@@ -192,6 +217,7 @@ def get_class_session(db: Database, pack: PackContents, session_id: int) -> Clas
         tuple(
             sorted((_expected(m, pack.students.get(m["student_id"])) for m in marks), key=_order)
         ),
+        bool(row["outside_timetable"]),
     )
 
 

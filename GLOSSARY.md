@@ -11,7 +11,7 @@ An academic unit that owns **Courses** and, except for **General Studies**, has 
 _Avoid_: Faculty, programme
 
 **General Studies**:
-A service **Department** that runs **Courses** for other departments' **Students** and has no students of its own.
+A service **Department** that has no **Students** of its own: its **Courses** are taught to every Department's Students, and its HOD sees them all. Other Departments can also teach a Course to another Department's Students (see **Course**), but only General Studies has none of its own.
 _Avoid_: GNS department (as a student home)
 
 **Level**:
@@ -55,11 +55,11 @@ _Avoid_: Master PIN, admin PIN
 ### Attendance
 
 **Course**:
-A unit of teaching owned by one **Department**, identified by a course code such as COM 111.
+A unit of teaching owned by one **Department**, identified by a course code such as COM 111. It is taught to the **Students** of the Departments it names: its own by default (every Department's, for **General Studies**), or others', as when Computer Science teaches ICT 101 to Welding/Fabrication. The owning Department runs it, chooses its **Lecturer**, registers its Students and timetables it.
 _Avoid_: Subject, module, class
 
 **Course Registration**:
-The record that a given **Student** is expected to attend a given **Course** in a given **Semester**. It is what makes a student count toward that course's **Attendance Rate**, from the date it was made. Usually made for every **Student** at the **Course**'s **Level** in its **Department** (every Department, for **General Studies**), then adjusted one Student at a time.
+The record that a given **Student** is expected to attend a given **Course** in a given **Semester**. It is what makes a student count toward that course's **Attendance Rate**, from the date it was made. Usually made for every **Student** at the **Course**'s **Level** in the Departments it is taught to, then adjusted one Student at a time.
 _Avoid_: Enrolment (reserved for **Face Enrollment**), roster entry
 
 **Carryover Student**:
@@ -81,6 +81,18 @@ _Avoid_: Profile picture, avatar
 **Look-alike**:
 An enrolled **Student**, from any **Department**, whose face matches a new **Face Enrollment** closely enough that they might be the same person. Enrollment stops, showing both faces, until the **HOD** confirms they are different people; that confirmation is recorded.
 _Avoid_: Duplicate (a duplicate is the same record twice), match
+
+**Timetable**:
+A **Department**'s week of **Lecture Slots** in one **Semester**, entered by the HOD before attendance begins. It guides **Class Sessions** without fencing them in.
+_Avoid_: Schedule, calendar
+
+**Lecture Slot**:
+One weekly time a **Course** is taught in a **Semester**: a day, Monday to Saturday, and start and end times on the local clock, such as Monday 08:00 to 10:00. A Course can have several. Two of one Course never overlap, and a **Lecturer** is never timetabled in two places at once.
+_Avoid_: Period, class time
+
+**Outside the Timetable**:
+Said of a **Class Session** opened at no **Lecture Slot** of its **Course** (or more than 15 minutes before one starts): a make-up or extra lecture. It is allowed, and marked so. A Course with no Lecture Slots is never outside the Timetable.
+_Avoid_: Unscheduled, illegal
 
 **Class Session**:
 One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes. It expects the **Students** registered on the Course when it opens; closing marks every one not marked Present Absent, and a closed Class Session can't be reopened on the **Capture Device**.
@@ -133,7 +145,7 @@ The **Central PC**'s list of each **Department**'s **Capture Devices**: who each
 _Avoid_: Device list, whitelist
 
 **Capture Pack**:
-The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended, and the hash of the Lecturer's **Lecturer PIN**. Only that Capture Device can open it, and a newer one replaces the one loaded.
+The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended, and the hash of the Lecturer's **Lecturer PIN**, and those Courses' **Lecture Slots**. Only that Capture Device can open it, and a newer one replaces the one loaded.
 _Avoid_: Roster file, sync pack, face pack
 
 **Device Key**:

@@ -94,13 +94,14 @@ describe("CaptureDevice", () => {
       lecturer: { id: 1, name: "Dr Chinedu Okafor" },
       opened_at: "2027-01-11T08:00:00+00:00",
       closed_at: null,
+      outside_timetable: false,
       present: 0,
       expected: 3,
       marks: [],
     };
     const fetchMock = centralPcAnswers(
       [200, { ...OKAFORS_LAPTOP, capture_pack: PACK }],
-      [200, [{ semester: { id: 3, name: "2026/2027 First" }, course: com111, students: 3 }]],
+      [200, [offeredCourse(com111)]],
       [201, session],
     );
     const onOpen = vi.fn();
@@ -142,4 +143,45 @@ describe("CaptureDevice", () => {
     expect(screen.getByText(/saves a new Capture Pack/)).toBeTruthy();
     expect(screen.queryByText(/runs today/)).toBeNull();
   });
+
+  it("chooses the Course timetabled now, and marks it so", async () => {
+    centralPcAnswers(
+      [200, { ...OKAFORS_LAPTOP, capture_pack: PACK }],
+      [200, [offeredCourse(COM_111), offeredCourse(COM_112, { timetabled_now: true })]],
+    );
+    render(CaptureDevice, { onOpen: vi.fn() });
+
+    const course = (await screen.findByLabelText("Course")) as HTMLSelectElement;
+    expect(course.selectedOptions[0].textContent).toMatch(/^COM 112 .*timetabled now/);
+    expect(screen.queryByText(/make-up lecture/)).toBeNull();
+  });
+
+  it("warns that a Course chosen outside its Lecture Slots opens as a make-up lecture", async () => {
+    centralPcAnswers(
+      [200, { ...OKAFORS_LAPTOP, capture_pack: PACK }],
+      [200, [offeredCourse(COM_111, { timetabled_now: false, slots: true })]],
+    );
+    render(CaptureDevice, { onOpen: vi.fn() });
+
+    expect(await screen.findByText(/make-up lecture, outside the Timetable/)).toBeTruthy();
+  });
 });
+
+const COM_111 = { id: 7, code: "COM 111", title: "Intro to Computing" };
+const COM_112 = { id: 8, code: "COM 112", title: "Digital Electronics" };
+
+function offeredCourse(
+  course: { id: number; code: string; title: string },
+  {
+    timetabled_now = false,
+    slots = timetabled_now,
+  }: { timetabled_now?: boolean; slots?: boolean } = {},
+) {
+  return {
+    semester: { id: 3, name: "2026/2027 First" },
+    course,
+    students: 3,
+    lecture_slots: slots ? [{ day: "monday", starts_at: "08:00", ends_at: "10:00" }] : [],
+    timetabled_now,
+  };
+}

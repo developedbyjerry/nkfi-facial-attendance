@@ -34,6 +34,7 @@
   import Registrations from "./views/Registrations.svelte";
   import SemesterCourses from "./views/SemesterCourses.svelte";
   import Semesters from "./views/Semesters.svelte";
+  import Timetable from "./views/Timetable.svelte";
   import FaceEnrollmentView from "./views/FaceEnrollment.svelte";
   import Students from "./views/Students.svelte";
   import PinEntry from "./views/PinEntry.svelte";
@@ -52,6 +53,7 @@
     | { name: Section; department: DepartmentRef }
     | { name: "semester"; department: DepartmentRef; semester: Semester }
     | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course }
+    | { name: "timetable"; department: DepartmentRef; semester: Semester }
     | {
         name: "face-enrollment";
         department: DepartmentRef;
@@ -154,7 +156,7 @@
         onCancel={home}
       />
     {:else if screen.name === "courses"}
-      <Courses onBack={home} />
+      <Courses {department} onBack={home} />
     {:else if screen.name === "devices"}
       <CaptureDevices onBack={home} />
     {:else if screen.name === "lecturers"}
@@ -183,12 +185,15 @@
       <SemesterCourses
         {semester}
         onOpenCourse={(course) => go({ name: "registrations", department, semester, course })}
+        onOpenTimetable={() => go({ name: "timetable", department, semester })}
         onBack={() => go({ name: "semesters", department })}
       />
+    {:else if screen.name === "timetable"}
+      {@const semester = screen.semester}
+      <Timetable {semester} onBack={() => go({ name: "semester", department, semester })} />
     {:else if screen.name === "registrations"}
       {@const semester = screen.semester}
       <Registrations
-        {department}
         {semester}
         course={screen.course}
         onBack={() => go({ name: "semester", department, semester })}

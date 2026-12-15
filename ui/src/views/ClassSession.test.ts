@@ -14,6 +14,7 @@ const OPEN: Session = {
   lecturer: { id: 1, name: "Dr Chinedu Okafor" },
   opened_at: "2027-01-11T08:00:00+00:00",
   closed_at: null,
+  outside_timetable: false,
   present: 1,
   expected: 2,
   marks: [
@@ -42,6 +43,20 @@ describe("ClassSession", () => {
     expect(screen.getByText("1 of 2 Students marked Present")).toBeTruthy();
     expect(screen.getByText("Ngozi Eze").closest("li")?.textContent).toMatch(/Present/);
     expect(screen.getByText("Kemi Ajayi").closest("li")?.textContent).toMatch(/Not yet/);
+  });
+
+  it("says when a Class Session is a make-up lecture outside the Timetable", () => {
+    laptopAnswers();
+    render(ClassSession, { session: { ...OPEN, outside_timetable: true }, onDone: vi.fn() });
+
+    expect(screen.getByText(/outside the Timetable/)).toBeTruthy();
+  });
+
+  it("says nothing about the Timetable for a lecture in its slot", () => {
+    laptopAnswers();
+    render(ClassSession, { session: OPEN, onDone: vi.fn() });
+
+    expect(screen.queryByText(/outside the Timetable/)).toBeNull();
   });
 
   it("closes only after the Lecturer confirms, then shows the rest Absent", async () => {

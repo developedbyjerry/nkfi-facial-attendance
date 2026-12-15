@@ -21,10 +21,11 @@
   type Props = {
     semester: Semester;
     onOpenCourse: (course: SemesterCourse) => void;
+    onOpenTimetable: () => void;
     onBack: () => void;
   };
 
-  let { semester, onOpenCourse, onBack }: Props = $props();
+  let { semester, onOpenCourse, onOpenTimetable, onBack }: Props = $props();
 
   let courses = $state<SemesterCourse[]>([]);
   let lecturers = $state<Lecturer[]>([]);
@@ -81,8 +82,14 @@
 <h1>{semester.name}</h1>
 <p class="lede">
   {formatDate(semester.starts_on)} to {formatDate(semester.ends_on)}. Choose one Lecturer for each
-  Course, then register its Students.
+  Course, register its Students, then enter the Timetable.
 </p>
+
+<div class="actions timetable">
+  <button type="button" onclick={onOpenTimetable} disabled={courses.length === 0}>
+    Timetable
+  </button>
+</div>
 
 {#if courses.length === 0}
   <p class="empty">This Semester runs no Courses yet. Add the first one below.</p>
@@ -169,6 +176,10 @@
     outline: none;
     border-bottom-color: var(--green);
     box-shadow: 0 2px 0 var(--green);
+  }
+
+  .timetable {
+    margin-bottom: 1.5rem;
   }
 
   .lecturers-hint {

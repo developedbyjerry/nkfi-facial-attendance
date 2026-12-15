@@ -27,6 +27,7 @@ from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Lecturer
 from nkfi_attendance.enrollment import service as enrollment
 from nkfi_attendance.face.vectors import from_bytes
+from nkfi_attendance.timetable import service as timetable
 
 KEY_FILE_FORMAT = "nkfi-device-key/1"
 PACK_FORMAT = "nkfi-capture-pack/1"
@@ -217,6 +218,10 @@ def _pack_body(
                     "level": t.course.level,
                 },
                 "students": [s.id for s in t.students],
+                "lecture_slots": [
+                    {"day": slot.day, "starts_at": slot.starts_at, "ends_at": slot.ends_at}
+                    for slot in timetable.course_slots(db, t.semester.id, t.course.id)
+                ],
             }
             for t in taught
         ],
@@ -424,8 +429,18 @@ class PackStudent:
 
 
 @dataclass(frozen=True)
+class PackSlot:
+    """A weekly Lecture Slot: a day, monday to saturday, and the laptop's wall-clock times."""
+
+    day: str
+    starts_at: str  # HH:MM
+    ends_at: str
+
+
+@dataclass(frozen=True)
 class PackCourseRun:
-    """One Course the Lecturer teaches in one Semester, and the Students registered on it."""
+    """One Course the Lecturer teaches in one Semester, the Students registered on it and
+    its Lecture Slots."""
 
     semester_id: int
     semester_name: str
@@ -435,6 +450,7 @@ class PackCourseRun:
     code: str
     title: str
     student_ids: tuple[int, ...]
+    lecture_slots: tuple[PackSlot, ...]
 
 
 @dataclass(frozen=True)
@@ -498,6 +514,10 @@ def _open(pack: bytes, sealed_key: bytes, store: KeyStore) -> PackContents:
                 c["course"]["code"],
                 c["course"]["title"],
                 tuple(c["students"]),
+                tuple(
+                    PackSlot(s["day"], s["starts_at"], s["ends_at"])
+                    for s in c.get("lecture_slots", [])  # none in packs built before #28
+                ),
             )
             for c in body["courses"]
         ),

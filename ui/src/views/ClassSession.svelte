@@ -102,6 +102,12 @@
 <p class="lede">
   {session.lecturer.name}, {session.semester.name}. Opened {formatDateTime(session.opened_at)}.
 </p>
+{#if session.outside_timetable}
+  <p class="hint">
+    A make-up lecture, outside the Timetable: the HOD sees it marked so once this Class Session
+    reaches the Central PC.
+  </p>
+{/if}
 {#if session.closed_at}
   <p class="hint">
     Closed {formatDateTime(session.closed_at)}. It can't be changed on this laptop.
