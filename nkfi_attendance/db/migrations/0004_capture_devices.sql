@@ -14,7 +14,8 @@ CREATE TABLE capture_devices (
     packs_built   INTEGER NOT NULL DEFAULT 0  -- the last Capture Pack's version
 );
 
--- Capture Device: who this laptop is. One row; the key is sealed by the KeyStore (DPAPI).
+-- Capture Device: who this laptop is. `one` keeps the table to a single row. The key is
+-- sealed by the KeyStore (DPAPI).
 CREATE TABLE this_device (
     one           INTEGER PRIMARY KEY CHECK (one = 1),
     device_id     INTEGER NOT NULL,
@@ -26,7 +27,8 @@ CREATE TABLE this_device (
     installed_at  TEXT NOT NULL
 );
 
--- Capture Device: the loaded Capture Pack, still encrypted, plus a summary without face data.
+-- Capture Device: the loaded Capture Pack (one row), still encrypted, plus a summary
+-- without face data.
 CREATE TABLE loaded_capture_pack (
     one       INTEGER PRIMARY KEY CHECK (one = 1),
     version   INTEGER NOT NULL,

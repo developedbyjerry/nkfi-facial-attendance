@@ -128,6 +128,10 @@ _Avoid_: Server, master PC, office PC
 A laptop (and later a phone), registered by the **HOD** with the **Central PC**, that a **Lecturer** uses to run **Class Sessions** offline and then hand them back.
 _Avoid_: Client, scanner, terminal
 
+**Device Registry**:
+The **Central PC**'s list of each **Department**'s **Capture Devices**: who each belongs to, its **Device Key**, and whether it is revoked.
+_Avoid_: Device list, whitelist
+
 **Capture Pack**:
 The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended. Only that Capture Device can open it, and a newer one replaces the one loaded.
 _Avoid_: Roster file, sync pack, face pack
@@ -136,8 +140,12 @@ _Avoid_: Roster file, sync pack, face pack
 The secret a **Capture Device** receives when the **HOD** registers it. It opens that device's **Capture Packs** and signs its **Session Files**. Revoking the Capture Device makes the **Central PC** refuse its key from then on.
 _Avoid_: Password, token, licence
 
+**Device Key File**:
+The file the **Central PC** saves when the **HOD** registers a **Capture Device**, carrying its **Device Key** to the laptop by USB. Only its **Key Code** opens it.
+_Avoid_: Licence file, certificate
+
 **Key Code**:
-The 8-character code the **Central PC** shows once at registration, which the **Lecturer** types on the **Capture Device** to open the **Device Key** file carried there by USB.
+The 8-character code the **Central PC** shows once at registration, which the **Lecturer** types on the **Capture Device** to open its **Device Key File**.
 _Avoid_: PIN, password, activation code
 
 **Session File**:

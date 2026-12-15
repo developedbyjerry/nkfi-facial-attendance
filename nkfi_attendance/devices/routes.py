@@ -19,6 +19,7 @@ from nkfi_attendance.devices import service
 from nkfi_attendance.devices.keystore import KeyStore
 from nkfi_attendance.devices.models import KeyInstallRequest, RegistrationRequest
 from nkfi_attendance.directory import service as directory
+from nkfi_attendance.directory.service import Lecturer
 
 router = APIRouter(prefix="/api", tags=["devices"])
 
@@ -34,11 +35,15 @@ NOT_YOURS = (
 )
 
 
+def lecturer_json(lecturer: Lecturer) -> dict[str, object]:
+    return {"id": lecturer.id, "name": lecturer.name}
+
+
 def device_json(device: service.CaptureDevice) -> dict[str, object]:
     return {
         "id": device.id,
         "name": device.name,
-        "lecturer": {"id": device.lecturer.id, "name": device.lecturer.name},
+        "lecturer": lecturer_json(device.lecturer),
         "registered_at": device.registered_at.isoformat(),
         "revoked_at": device.revoked_at.isoformat() if device.revoked_at else None,
         "packs_built": device.packs_built,
@@ -128,7 +133,7 @@ def this_device(db: Db):
         return None
     return {
         "device_name": device.name,
-        "lecturer": {"id": device.lecturer.id, "name": device.lecturer.name},
+        "lecturer": lecturer_json(device.lecturer),
         "department": device.department,
         "capture_pack": summary_json(device.capture_pack) if device.capture_pack else None,
     }
@@ -138,10 +143,6 @@ def this_device(db: Db):
 def install_key(body: KeyInstallRequest, db: Db, store: Store, clock: ClockDep):
     try:
         device = service.install_key(db, store, body.key_file, body.code, clock.now())
-    except service.KeyAlreadyInstalled as error:
-        raise HTTPException(
-            409, f"This laptop already holds the Device Key for {error.device_name}"
-        ) from None
     except service.NotAKeyFile:
         raise HTTPException(
             422,
@@ -167,6 +168,12 @@ async def load_pack(request: Request, db: Db, store: Store, clock: ClockDep):
     except service.NoDeviceKey:
         raise HTTPException(
             409, "Install this laptop's Device Key first, then load its Capture Pack"
+        ) from None
+    except service.KeyUnreadable:
+        raise HTTPException(
+            409,
+            "Windows won't unlock this laptop's Device Key for this Windows account. Ask the"
+            " HOD to register the laptop again, then install the new Device Key",
         ) from None
     except service.DamagedPack:
         raise HTTPException(

@@ -1,7 +1,7 @@
 """The cryptography behind Device Keys and Capture Packs (ADR-0003).
 
-- A Device Key is 32 random bytes. Separate subkeys are derived from it with HKDF: one
-  encrypts Capture Packs, the other (#12) signs Session Files.
+- A Device Key is 32 random bytes. Each use gets its own subkey, derived with HKDF: this one
+  encrypts Capture Packs; #12 adds the one that signs Session Files.
 - The Device Key File carries the key sealed with AES-GCM under a key derived by scrypt from
   a one-time Key Code, shown once on the Central PC and typed on the laptop.
 - A Capture Pack is AES-GCM ciphertext; its plain header (device, version, build time) is
@@ -63,10 +63,6 @@ def _subkey(device_key: bytes, purpose: bytes) -> bytes:
 
 def pack_key(device_key: bytes) -> bytes:
     return _subkey(device_key, b"nkfi capture pack")
-
-
-def signing_key(device_key: bytes) -> bytes:
-    return _subkey(device_key, b"nkfi session file")
 
 
 def seal(key: bytes, plaintext: bytes, header: bytes) -> tuple[bytes, bytes]:

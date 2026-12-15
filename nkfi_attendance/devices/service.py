@@ -42,13 +42,12 @@ class WrongKeyCode(Exception):
     pass
 
 
-class KeyAlreadyInstalled(Exception):
-    def __init__(self, device_name: str) -> None:
-        self.device_name = device_name
-
-
 class NoDeviceKey(Exception):
     pass
+
+
+class KeyUnreadable(Exception):
+    """Windows won't unseal the Device Key, e.g. after the Windows account was reset."""
 
 
 class DamagedPack(Exception):
@@ -101,7 +100,7 @@ def register(
         "format": KEY_FILE_FORMAT,
         "device_id": device_id,
         "device_name": name,
-        "lecturer": {"id": lecturer.id, "name": lecturer.name},
+        "lecturer": _lecturer(lecturer),
         "department": department,
         "code_cost": code_cost,
         "salt": _b64(salt),
@@ -113,12 +112,14 @@ def register(
 
 
 def list_devices(db: Database, department: str) -> list[CaptureDevice]:
+    lecturers = {lecturer.id: lecturer for lecturer in directory.list_lecturers(db, department)}
     with db.connect() as conn:
         rows = conn.execute(
-            f"{_DEVICES} WHERE d.department = ? ORDER BY d.revoked_at IS NOT NULL, d.name",  # noqa: S608 - constant
+            "SELECT * FROM capture_devices WHERE department = ?"
+            " ORDER BY revoked_at IS NOT NULL, name",
             (department,),
         ).fetchall()
-    return [_device(r) for r in rows]
+    return [_device(r, lecturers[r["lecturer_id"]]) for r in rows]
 
 
 def revoke(db: Database, department: str, device_id: int, now: datetime) -> None:
@@ -135,15 +136,49 @@ def build_pack(db: Database, department: str, device_id: int, now: datetime) -> 
     """The device's next Capture Pack: a plain header and an encrypted body."""
     with db.connect() as conn:
         row = _own_device(conn, department, device_id)
-    device = _device(row)
+    device = _device(row, directory.own_lecturer(db, department, row["lecturer_id"]))
     if device.revoked_at is not None:
         raise Revoked(device.revoked_at)
-    taught = directory.courses_taught_by(db, department, device.lecturer.id, now.date())
+    body = _pack_body(db, department, device.lecturer, now)
+    with db.connect() as conn:
+        version: int = conn.execute(
+            "UPDATE capture_devices SET packs_built = packs_built + 1 WHERE id = ?"
+            " RETURNING packs_built",
+            (device_id,),
+        ).fetchone()["packs_built"]
+    header = {
+        "format": PACK_FORMAT,
+        "device_id": device_id,
+        "version": version,
+        "built_at": now.isoformat(),
+    }
+    key = crypto.pack_key(row["device_key"])
+    nonce, ciphertext = crypto.seal(key, json.dumps(body).encode(), _canonical(header))
+    return json.dumps({**header, "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)}).encode()
+
+
+def _pack_body(
+    db: Database, department: str, lecturer: Lecturer, now: datetime
+) -> dict[str, object]:
+    """Everything the laptop will need: the Lecturer's Courses in Semesters not yet ended,
+    the Students registered on them, and those Students' face data."""
+    taught = directory.courses_taught_by(db, department, lecturer.id, now.date())
     students = {s.id: s for t in taught for s in t.students}
     faces = enrollment.face_data(db, students)
-    body = {
+
+    def face_fields(student_id: int) -> dict[str, object]:
+        face = faces.get(student_id)
+        return {
+            "photo": _b64(face.photo) if face else None,
+            "vectors": [
+                {"model_version": v.model_version, "vector": _b64(v.vector)}
+                for v in (face.vectors if face else ())
+            ],
+        }
+
+    return {
         "department": department,
-        "lecturer": {"id": device.lecturer.id, "name": device.lecturer.name},
+        "lecturer": _lecturer(lecturer),
         "courses": [
             {
                 "semester": {
@@ -169,58 +204,35 @@ def build_pack(db: Database, department: str, device_id: int, now: datetime) -> 
                 "name": s.name,
                 "department": s.department,
                 "level": s.level,
-                "photo": _b64(faces[s.id].photo) if s.id in faces else None,
-                "vectors": [
-                    {"model_version": version, "vector": _b64(vector)}
-                    for version, vector in (faces[s.id].vectors if s.id in faces else ())
-                ],
+                **face_fields(s.id),
             }
             for s in students.values()
         ],
     }
-    with db.connect() as conn:
-        conn.execute(
-            "UPDATE capture_devices SET packs_built = packs_built + 1 WHERE id = ?", (device_id,)
-        )
-        version = conn.execute(
-            "SELECT packs_built FROM capture_devices WHERE id = ?", (device_id,)
-        ).fetchone()["packs_built"]
-    header = {
-        "format": PACK_FORMAT,
-        "device_id": device_id,
-        "version": version,
-        "built_at": now.isoformat(),
-    }
-    key = crypto.pack_key(row["device_key"])
-    nonce, ciphertext = crypto.seal(key, json.dumps(body).encode(), _canonical(header))
-    return json.dumps({**header, "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)}).encode()
-
-
-_DEVICES = """
-    SELECT d.*, l.name AS lecturer_name FROM capture_devices d
-      JOIN lecturers l ON l.id = d.lecturer_id
-"""
 
 
 def _own_device(conn: sqlite3.Connection, department: str, device_id: int) -> sqlite3.Row:
     row = conn.execute(
-        f"{_DEVICES} WHERE d.id = ? AND d.department = ?",  # noqa: S608 - constant
-        (device_id, department),
+        "SELECT * FROM capture_devices WHERE id = ? AND department = ?", (device_id, department)
     ).fetchone()
     if row is None:
         raise directory.NotFound
     return row
 
 
-def _device(row: sqlite3.Row) -> CaptureDevice:
+def _device(row: sqlite3.Row, lecturer: Lecturer) -> CaptureDevice:
     return CaptureDevice(
         row["id"],
         row["name"],
-        Lecturer(row["lecturer_id"], row["lecturer_name"]),
+        lecturer,
         datetime.fromisoformat(row["registered_at"]),
         datetime.fromisoformat(row["revoked_at"]) if row["revoked_at"] else None,
         row["packs_built"],
     )
+
+
+def _lecturer(lecturer: Lecturer) -> dict[str, object]:
+    return {"id": lecturer.id, "name": lecturer.name}
 
 
 # --- On the Capture Device -------------------------------------------------------------
@@ -258,10 +270,8 @@ class ThisDevice:
 def install_key(
     db: Database, store: KeyStore, key_file: bytes, code: str, now: datetime
 ) -> ThisDevice:
-    """Open the Device Key File with its Key Code and keep the key, sealed by `store`."""
-    installed = this_device(db)
-    if installed is not None:
-        raise KeyAlreadyInstalled(installed.name)
+    """Open the Device Key File with its Key Code and keep the key, sealed by `store`.
+    A laptop registered again takes its new key, and drops the pack the old key opened."""
     try:
         fields = json.loads(key_file)
         if fields["format"] != KEY_FILE_FORMAT:
@@ -285,8 +295,9 @@ def install_key(
     except (ValueError, KeyError, TypeError, binascii.Error):
         raise NotAKeyFile from None
     with db.connect() as conn:
+        conn.execute("DELETE FROM loaded_capture_pack")
         conn.execute(
-            "INSERT INTO this_device (one, device_id, name, lecturer_id, lecturer_name,"
+            "INSERT OR REPLACE INTO this_device (one, device_id, name, lecturer_id, lecturer_name,"
             " department, sealed_key, installed_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
             (
                 device.device_id,
@@ -304,9 +315,7 @@ def install_key(
 def this_device(db: Database) -> ThisDevice | None:
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM this_device").fetchone()
-        pack = conn.execute(
-            "SELECT version, built_at, loaded_at, summary FROM loaded_capture_pack"
-        ).fetchone()
+        pack = conn.execute(_LOADED_PACK).fetchone()
     if row is None:
         return None
     return ThisDevice(
@@ -323,9 +332,7 @@ def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> Pack
     loading the same one again changes nothing; an older one is refused."""
     with db.connect() as conn:
         me = conn.execute("SELECT device_id, sealed_key FROM this_device").fetchone()
-        loaded = conn.execute(
-            "SELECT version, built_at, loaded_at, summary FROM loaded_capture_pack"
-        ).fetchone()
+        loaded = conn.execute(_LOADED_PACK).fetchone()
     if me is None:
         raise NoDeviceKey
     try:
@@ -339,7 +346,11 @@ def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> Pack
         raise DamagedPack from None
     if header["device_id"] != me["device_id"]:
         raise PackForAnotherDevice
-    key = crypto.pack_key(store.unprotect(me["sealed_key"]))
+    try:
+        device_key = store.unprotect(me["sealed_key"])
+    except OSError:
+        raise KeyUnreadable from None
+    key = crypto.pack_key(device_key)
     try:
         body = json.loads(crypto.unseal(key, nonce, ciphertext, _canonical(header)))
     except crypto.Unreadable:
@@ -367,10 +378,11 @@ def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> Pack
             " (one, version, built_at, pack, summary, loaded_at) VALUES (1, ?, ?, ?, ?, ?)",
             (version, built_at.isoformat(), bytes(pack), json.dumps(summary), now.isoformat()),
         )
-        row = conn.execute(
-            "SELECT version, built_at, loaded_at, summary FROM loaded_capture_pack"
-        ).fetchone()
+        row = conn.execute(_LOADED_PACK).fetchone()
     return _summary(row)
+
+
+_LOADED_PACK = "SELECT version, built_at, loaded_at, summary FROM loaded_capture_pack"
 
 
 def _summary(row: sqlite3.Row) -> PackSummary:

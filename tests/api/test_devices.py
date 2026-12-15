@@ -10,8 +10,9 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
+from nkfi_attendance.devices import crypto
 from nkfi_attendance.face.engine import FaceObservation
-from tests.conftest import hod_of, login
+from tests.conftest import TEST_SCRYPT_COST, hod_of, login
 
 CURRENT_SEMESTER = {"name": "2026/2027 First", "starts_on": "2026-10-05", "ends_on": "2027-02-26"}
 NEXT_SEMESTER = {"name": "2026/2027 Second", "starts_on": "2027-03-15", "ends_on": "2027-07-30"}
@@ -218,6 +219,36 @@ def test_a_wrong_code_does_not_open_the_key_file(central_pc, hod, okafor, captur
     assert capture_device.get("/api/device").json() is None
 
 
+def test_a_laptop_registered_again_takes_its_new_key_and_drops_its_old_pack(
+    central_pc, hod, okafor, class_of_okafor, capture_device, okafors_laptop
+):
+    load_pack(capture_device, build_pack(central_pc, hod, okafors_laptop["id"]))
+    central_pc.post(f"/api/capture-devices/{okafors_laptop['id']}/revoke", headers=hod)
+    again = register_device(central_pc, hod, okafor, "Dr Okafor's laptop, again")
+
+    assert install_key(capture_device, again).status_code == 201
+
+    device = capture_device.get("/api/device").json()
+    assert (device["device_name"], device["capture_pack"]) == ("Dr Okafor's laptop, again", None)
+    assert load_pack(capture_device, build_pack(central_pc, hod, again["id"])).status_code == 200
+
+
+def test_a_device_key_windows_cannot_unlock_asks_for_registration_again(
+    central_pc, hod, class_of_okafor, capture_device, okafors_laptop, monkeypatch
+):
+    from nkfi_attendance.devices.keystore import PlainKeyStore
+
+    def locked(self, sealed):
+        raise OSError("DPAPI refused")
+
+    monkeypatch.setattr(PlainKeyStore, "unprotect", locked)
+
+    r = load_pack(capture_device, build_pack(central_pc, hod, okafors_laptop["id"]))
+
+    assert r.status_code == 409
+    assert "register" in r.json()["detail"]
+
+
 def test_the_central_pc_does_not_install_device_keys(central_pc, hod, okafor):
     r = install_key(central_pc, register_device(central_pc, hod, okafor))
     assert r.status_code == 409
@@ -243,6 +274,36 @@ def test_capture_pack_holds_only_the_lecturers_courses_and_students(
     ]
     assert loaded["students"] == 2
     assert loaded["enrolled"] == 1
+
+
+def open_pack(registration: dict, pack: bytes) -> dict:
+    """What only the laptop can read: the pack's body, opened with its Device Key."""
+    key_file = json.loads(base64.b64decode(registration["key_file"]))
+    salt, nonce, sealed = (base64.b64decode(key_file[k]) for k in ("salt", "nonce", "sealed_key"))
+    device_key = crypto.open_with_code(salt, nonce, sealed, registration["code"], TEST_SCRYPT_COST)
+    envelope = json.loads(pack)
+    header = {k: envelope[k] for k in ("format", "device_id", "version", "built_at")}
+    body = crypto.unseal(
+        crypto.pack_key(device_key),
+        base64.b64decode(envelope["nonce"]),
+        base64.b64decode(envelope["ciphertext"]),
+        json.dumps(header, sort_keys=True, separators=(",", ":")).encode(),
+    )
+    return json.loads(body)
+
+
+def test_inside_the_pack_are_only_the_lecturers_students_and_their_faces(
+    central_pc, hod, class_of_okafor, okafors_laptop
+):
+    body = open_pack(okafors_laptop, build_pack(central_pc, hod, okafors_laptop["id"]))
+
+    students = {s["name"]: s for s in body["students"]}
+    assert sorted(students) == ["Ibrahim Sani", "Ngozi Eze"]  # not Tolu, Mrs Bello's Student
+    assert [c["course"]["code"] for c in body["courses"]] == ["COM 111"]
+    assert len(students["Ngozi Eze"]["vectors"]) == 3
+    assert students["Ngozi Eze"]["vectors"][0]["model_version"] == "fake-1"
+    assert base64.b64decode(students["Ngozi Eze"]["photo"]) == b"ngozi-1"
+    assert students["Ibrahim Sani"] | {"photo": None, "vectors": []} == students["Ibrahim Sani"]
 
 
 def test_a_capture_packs_contents_are_encrypted(central_pc, hod, class_of_okafor, okafors_laptop):
@@ -338,6 +399,15 @@ def test_hods_build_packs_only_for_their_own_devices(central_pc, hod, okafor):
 
 
 # --- The key at rest on a real laptop -----------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI")
+def test_the_app_on_windows_keeps_device_keys_under_dpapi(tmp_path):
+    from nkfi_attendance.app import create_app
+    from nkfi_attendance.devices.keystore import WindowsKeyStore
+
+    app = create_app(data_dir=tmp_path, durable_writes=False)
+    assert isinstance(app.state.key_store, WindowsKeyStore)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DPAPI")

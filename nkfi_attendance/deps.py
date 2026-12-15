@@ -40,8 +40,10 @@ def get_key_store(request: Request) -> KeyStore:
     return request.app.state.key_store
 
 
-def get_access(request: Request, db: Database = Depends(get_db)) -> Access:
-    return Access(db, scrypt_cost=request.app.state.scrypt_cost)
+def get_access(
+    db: Database = Depends(get_db), scrypt_cost: int = Depends(get_scrypt_cost)
+) -> Access:
+    return Access(db, scrypt_cost=scrypt_cost)
 
 
 def get_role(db: Database = Depends(get_db)) -> str | None:

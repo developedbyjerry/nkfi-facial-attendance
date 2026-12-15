@@ -71,7 +71,7 @@
   <h1>Install the Device Key</h1>
   <p class="lede">
     The HOD registers this laptop on the Central PC, which saves a Device Key File and shows a Key
-    Code once. The key lets this laptop open its Capture Packs and sign its Class Sessions.
+    Code once. The key lets this laptop open its Capture Packs and sign its Session Files.
   </p>
   <form class="entry" onsubmit={install}>
     <FileField id="key-file" label="Device Key File" accept=".nkfikey" bind:file={keyFile} />

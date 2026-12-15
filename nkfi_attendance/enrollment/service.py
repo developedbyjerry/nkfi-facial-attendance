@@ -197,11 +197,17 @@ def list_enrollments(db: Database, department: str) -> list[Enrollment]:
 
 
 @dataclass(frozen=True)
+class StoredVector:
+    model_version: str
+    vector: bytes  # float32s, as stored
+
+
+@dataclass(frozen=True)
 class FaceData:
     """What a Capture Device needs to recognise one Student."""
 
     photo: bytes
-    vectors: tuple[tuple[str, bytes], ...]  # (model version, float32 bytes)
+    vectors: tuple[StoredVector, ...]
 
 
 def face_data(db: Database, student_ids: Iterable[int]) -> dict[int, FaceData]:
@@ -219,9 +225,11 @@ def face_data(db: Database, student_ids: Iterable[int]) -> dict[int, FaceData]:
             f" WHERE student_id IN ({marks}) ORDER BY id",
             wanted,
         ).fetchall()
-    by_student: dict[int, list[tuple[str, bytes]]] = {}
+    by_student: dict[int, list[StoredVector]] = {}
     for v in vectors:
-        by_student.setdefault(v["student_id"], []).append((v["model_version"], v["vector"]))
+        by_student.setdefault(v["student_id"], []).append(
+            StoredVector(v["model_version"], v["vector"])
+        )
     return {
         p["student_id"]: FaceData(p["photo"], tuple(by_student.get(p["student_id"], ())))
         for p in photos
