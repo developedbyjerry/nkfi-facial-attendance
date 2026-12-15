@@ -104,8 +104,8 @@
 </p>
 {#if session.outside_timetable}
   <p class="hint">
-    A make-up lecture, outside the Timetable: the HOD sees it marked so once this Class Session
-    reaches the Central PC.
+    A make-up Class Session, outside the Timetable: the HOD sees it marked so once it reaches the
+    Central PC.
   </p>
 {/if}
 {#if session.closed_at}

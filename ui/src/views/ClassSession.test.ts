@@ -45,14 +45,14 @@ describe("ClassSession", () => {
     expect(screen.getByText("Kemi Ajayi").closest("li")?.textContent).toMatch(/Not yet/);
   });
 
-  it("says when a Class Session is a make-up lecture outside the Timetable", () => {
+  it("says when a Class Session is a make-up outside the Timetable", () => {
     laptopAnswers();
     render(ClassSession, { session: { ...OPEN, outside_timetable: true }, onDone: vi.fn() });
 
     expect(screen.getByText(/outside the Timetable/)).toBeTruthy();
   });
 
-  it("says nothing about the Timetable for a lecture in its slot", () => {
+  it("says nothing about the Timetable for a Class Session in its Lecture Slot", () => {
     laptopAnswers();
     render(ClassSession, { session: OPEN, onDone: vi.fn() });
 

@@ -42,7 +42,7 @@ nkfi-facial-attendance/
 │   │   └── migrations/            # 0001_initial.sql, 0002_directory.sql, …
 │   ├── machine/                   # first-run setup: this computer's role
 │   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6), checked offline on a Capture Device (#9)
-│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
+│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses and who they are taught to (ADR-0004), Lecturers, Students, Course Registrations; Promotion (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)

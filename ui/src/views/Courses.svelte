@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { levelFromCode } from "../lib/courses";
+  import { inWords, levelFromCode } from "../lib/courses";
   import { onMount } from "svelte";
 
   import SelectField from "../components/SelectField.svelte";
   import TextField from "../components/TextField.svelte";
   import {
+    changeTaughtTo,
     createCourse,
     errorText,
     LEVELS,
@@ -23,16 +24,19 @@
   let title = $state("");
   let level = $state<Level>("ND I");
   let departments = $state<DepartmentRef[]>([]);
-  let taughtTo = $state<string[]>(defaultAudience());
+  let taughtTo = $state<string[]>(defaultTaughtTo());
 
   const withStudents = $derived(departments.filter((d) => d.code !== "GNS"));
   const nameOf = (code: string) => departments.find((d) => d.code === code)?.name ?? code;
 
   /** Its own Department's Students, or everyone's for General Studies. */
-  function defaultAudience(): string[] {
+  function defaultTaughtTo(): string[] {
     return department.code === "GNS" ? withStudents.map((d) => d.code) : [department.code];
   }
   let busy = $state(false);
+  // The Course whose "taught to" is being changed, and the Departments ticked for it.
+  let changing = $state<Course | null>(null);
+  let changedTo = $state<string[]>([]);
 
   // Typing a code chooses its Level; the HOD can still change it.
   $effect(() => {
@@ -45,7 +49,7 @@
       .then(([list, all]) => {
         courses = list;
         departments = all;
-        if (department.code === "GNS" && taughtTo.length === 0) taughtTo = defaultAudience();
+        if (department.code === "GNS" && taughtTo.length === 0) taughtTo = defaultTaughtTo();
       })
       .catch((error: unknown) => say(errorText(error), "error"));
 
@@ -56,10 +60,30 @@
     busy = true;
     try {
       const course = await createCourse({ code, title, level, taught_to: taughtTo });
-      say(`${course.code} added, taught to ${course.taught_to.map(nameOf).join(", ")} Students.`);
+      say(`${course.code} added, taught to ${inWords(course.taught_to.map(nameOf))} Students.`);
       code = "";
       title = "";
-      taughtTo = defaultAudience();
+      taughtTo = defaultTaughtTo();
+      await load();
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  function startChanging(course: Course): void {
+    changing = course;
+    changedTo = [...course.taught_to];
+  }
+
+  async function saveTaughtTo(event: SubmitEvent, course: Course): Promise<void> {
+    event.preventDefault();
+    busy = true;
+    try {
+      const changed = await changeTaughtTo(course.id, changedTo);
+      say(`${changed.code} is now taught to ${inWords(changed.taught_to.map(nameOf))} Students.`);
+      changing = null;
       await load();
     } catch (error) {
       say(errorText(error), "error");
@@ -80,13 +104,52 @@
 {:else}
   <ul class="register">
     {#each courses as course (course.id)}
-      <li>
+      <li class="row">
         <span class="line-name">{course.code}<span class="line-detail">{course.title}</span></span>
         <span class="line-note">
           {course.level}{course.taught_to.join(",") === department.code
             ? ""
-            : `, for ${course.taught_to.map(nameOf).join(", ")}`}
+            : `, for ${inWords(course.taught_to.map(nameOf))}`}
+          <button
+            type="button"
+            class="quiet"
+            aria-label={`Change who ${course.code} is taught to`}
+            onclick={() => startChanging(course)}
+            disabled={busy}
+          >
+            Taught to…
+          </button>
         </span>
+        {#if changing?.id === course.id}
+          <form class="change" onsubmit={(event) => saveTaughtTo(event, course)}>
+            <fieldset class="taught-to">
+              <legend>{course.code} is taught to the Students of</legend>
+              {#each withStudents as d (d.code)}
+                <label for={`taught-${course.id}-${d.code}`}>
+                  <input
+                    id={`taught-${course.id}-${d.code}`}
+                    type="checkbox"
+                    value={d.code}
+                    bind:group={changedTo}
+                  />
+                  {d.name}
+                </label>
+              {/each}
+            </fieldset>
+            <div class="actions">
+              <button
+                type="submit"
+                aria-label={`Save who ${course.code} is taught to`}
+                disabled={busy || changedTo.length === 0}
+              >
+                Save
+              </button>
+              <button type="button" class="quiet" onclick={() => (changing = null)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -122,6 +185,15 @@
     margin: 0 0 1rem;
     padding: 0;
     border: 0;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .change {
+    flex-basis: 100%;
+    padding: 0.75rem 0 0.25rem;
   }
 
   .taught-to legend {

@@ -219,7 +219,11 @@ def _pack_body(
                 },
                 "students": [s.id for s in t.students],
                 "lecture_slots": [
-                    {"day": slot.day, "starts_at": slot.starts_at, "ends_at": slot.ends_at}
+                    {
+                        "day": slot.times.day,
+                        "starts_at": slot.times.starts_at,
+                        "ends_at": slot.times.ends_at,
+                    }
                     for slot in timetable.course_slots(db, t.semester.id, t.course.id)
                 ],
             }

@@ -106,24 +106,24 @@
 <h1>Timetable, {semester.name}</h1>
 <p class="lede">
   {formatDate(semester.starts_on)} to {formatDate(semester.ends_on)}. Enter each Course's weekly
-  lectures before attendance begins. A Lecturer's laptop then chooses the Course timetabled at the
-  time, and a lecture at any other time is marked as a make-up.
+  Lecture Slots before attendance begins. A Lecturer's laptop then chooses the Course timetabled at
+  the time, and marks a Class Session at any other time as a make-up, outside the Timetable.
 </p>
 
 <div class="week-scroll">
   <div
     class="week"
-    role="table"
+    role="group"
     aria-label={`Timetable for ${semester.name}`}
     style:--days={days.length}
     style:--rows={(hours.last - hours.first) * 2}
   >
-    <span class="corner" role="columnheader">Time</span>
+    <span class="corner">Time</span>
     {#each days as d, i (d)}
-      <span class="day" role="columnheader" style:grid-column={i + 2}>{dayName(d)}</span>
+      <span class="day" style:grid-column={i + 2}>{dayName(d)}</span>
     {/each}
     {#each hourRows as hour, i (hour)}
-      <span class="hour" role="rowheader" style:grid-row={`${i * 2 + 2} / span 2`}>
+      <span class="hour" style:grid-row={`${i * 2 + 2} / span 2`}>
         {hourText(hour)}
       </span>
     {/each}
@@ -146,11 +146,11 @@
   </div>
 </div>
 {#if slots.length === 0}
-  <p class="empty">Nothing is timetabled yet. Add each Course's lectures below.</p>
+  <p class="empty">Nothing is timetabled yet. Add each Course's Lecture Slots below.</p>
 {/if}
 
 <form class="entry slot-form" onsubmit={save}>
-  <h2>{editing ? `Move or remove ${editing.course.code}` : "Add a lecture"}</h2>
+  <h2>{editing ? `Move or remove ${editing.course.code}` : "Add a Lecture Slot"}</h2>
   {#if courses.length === 0}
     <p class="hint">This Semester runs no Courses yet. Add them to the Semester first.</p>
   {:else}

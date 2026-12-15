@@ -167,6 +167,10 @@ export const createCourse = (course: {
   taught_to?: string[];
 }) => api<Course>("POST", "/api/courses", course);
 
+/** Teach a Course to the Students of these Departments. */
+export const changeTaughtTo = (courseId: number, taughtTo: string[]) =>
+  api<Course>("PUT", `/api/courses/${courseId}/taught-to`, { taught_to: taughtTo });
+
 export const listLecturers = () => api<Lecturer[]>("GET", "/api/lecturers");
 
 export const createLecturer = (name: string, pin: string) =>
@@ -208,7 +212,7 @@ export const registrableStudents = (semesterId: number, courseId: number) =>
 
 export type Day = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
 
-/** A weekly lecture: a day and local wall-clock times, HH:MM. */
+/** When a Lecture Slot falls each week: a day and local wall-clock times, HH:MM. */
 export type SlotTimes = { day: Day; starts_at: string; ends_at: string };
 
 export type LectureSlot = SlotTimes & {

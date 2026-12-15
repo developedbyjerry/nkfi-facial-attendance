@@ -165,8 +165,8 @@
         />
         {#if chosenCourse && chosenCourse.lecture_slots.length > 0 && !chosenCourse.timetabled_now}
           <p class="hint">
-            {chosenCourse.course.code} isn't timetabled now, so this opens as a make-up lecture, outside
-            the Timetable.
+            {chosenCourse.course.code} isn't timetabled now, so this opens as a make-up Class Session,
+            outside the Timetable.
           </p>
         {/if}
         <PinField id="session-pin" label="Your Lecturer PIN" bind:value={pin} />

@@ -23,6 +23,7 @@ from nkfi_attendance.devices.service import PackContents, PackCourseRun, PackStu
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.face.liveness import LivenessChecks, Progress
 from nkfi_attendance.face.matcher import MatchRules, confident_match
+from nkfi_attendance.timetable.service import DAYS
 
 
 class NotOffered(Exception):
@@ -110,7 +111,6 @@ def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
 
 # A Lecturer opening a Class Session this soon before a Lecture Slot is opening that lecture.
 EARLY_MINUTES = 15
-_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 def timetabled_now(run: PackCourseRun, now: datetime) -> bool:
@@ -119,7 +119,8 @@ def timetabled_now(run: PackCourseRun, now: datetime) -> bool:
     local = now.astimezone()
     minute = local.hour * 60 + local.minute
     return any(
-        slot.day == _DAYS[local.weekday()]
+        local.weekday() < len(DAYS)  # nothing is timetabled on a Sunday
+        and slot.day == DAYS[local.weekday()]
         and _minutes(slot.starts_at) - EARLY_MINUTES <= minute < _minutes(slot.ends_at)
         for slot in run.lecture_slots
     )

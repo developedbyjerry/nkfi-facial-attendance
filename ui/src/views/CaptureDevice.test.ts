@@ -153,7 +153,7 @@ describe("CaptureDevice", () => {
 
     const course = (await screen.findByLabelText("Course")) as HTMLSelectElement;
     expect(course.selectedOptions[0].textContent).toMatch(/^COM 112 .*timetabled now/);
-    expect(screen.queryByText(/make-up lecture/)).toBeNull();
+    expect(screen.queryByText(/make-up Class Session/)).toBeNull();
   });
 
   it("warns that a Course chosen outside its Lecture Slots opens as a make-up lecture", async () => {
@@ -163,7 +163,7 @@ describe("CaptureDevice", () => {
     );
     render(CaptureDevice, { onOpen: vi.fn() });
 
-    expect(await screen.findByText(/make-up lecture, outside the Timetable/)).toBeTruthy();
+    expect(await screen.findByText(/make-up Class Session, outside the Timetable/)).toBeTruthy();
   });
 });
 

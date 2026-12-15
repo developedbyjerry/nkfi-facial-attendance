@@ -25,7 +25,7 @@ describe("gridDays", () => {
 });
 
 describe("gridHours", () => {
-  it("covers the working day, 8am to 5pm, and stretches to fit earlier or later lectures", () => {
+  it("covers the working day, 8am to 5pm, and stretches to fit earlier or later Lecture Slots", () => {
     expect(gridHours([])).toEqual({ first: 8, last: 17 });
     expect(gridHours([slot("monday", "07:30", "09:00"), slot("friday", "16:00", "18:15")])).toEqual(
       {

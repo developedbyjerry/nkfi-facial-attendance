@@ -44,6 +44,10 @@ class CourseRequest(BaseModel):
     taught_to: list[str] | None = None
 
 
+class TaughtToRequest(BaseModel):
+    taught_to: list[str]
+
+
 class LecturerRequest(BaseModel):
     name: Name
     pin: Pin

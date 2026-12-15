@@ -23,6 +23,13 @@ export function prefillText(
   const names = course.taught_to.map(
     (code) => departments.find((d) => d.code === code)?.name ?? code,
   );
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const list = inWords(names);
   return `Register all ${list} ${course.level} Students`;
+}
+
+/** Names as a person would say them: "A", "A and B", "A, B and C". */
+export function inWords(names: string[]): string {
+  return names.length > 1
+    ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+    : (names[0] ?? "");
 }

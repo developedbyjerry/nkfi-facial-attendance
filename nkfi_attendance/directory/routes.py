@@ -13,6 +13,7 @@ from nkfi_attendance.deps import (
     get_access,
     get_clock,
     get_db,
+    not_found,
     own_department,
     require_central_pc,
 )
@@ -23,22 +24,15 @@ from nkfi_attendance.directory.models import (
     LecturerRequest,
     SemesterRequest,
     StudentRequest,
+    TaughtToRequest,
 )
+from nkfi_attendance.timetable import service as timetable
 
 router = APIRouter(prefix="/api", tags=["directory"])
 
 HodDepartment = Annotated[str, Depends(current_department)]
 Db = Annotated[Database, Depends(get_db)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
-
-NOT_IN_YOUR_DEPARTMENT = (
-    "That isn't in your Department's records, or the Semester doesn't run that Course."
-    " Go back and choose again"
-)
-
-
-def not_found() -> HTTPException:
-    return HTTPException(404, NOT_IN_YOUR_DEPARTMENT)
 
 
 # --- Departments -------------------------------------------------------------------
@@ -100,11 +94,7 @@ def create_course(body: CourseRequest, department: HodDepartment, db: Db):
     try:
         c = service.create_course(db, department, body.code, body.title, body.level, body.taught_to)
     except service.UnknownDepartment:
-        raise HTTPException(
-            422,
-            "Choose who the Course is taught to from Departments with Students:"
-            f" {', '.join(service.STUDENT_DEPARTMENTS)}",
-        ) from None
+        raise taught_to_unknown() from None
     except service.Duplicate:
         raise HTTPException(
             409,
@@ -112,6 +102,24 @@ def create_course(body: CourseRequest, department: HodDepartment, db: Db):
             " check the code, or ask the HOD who owns it",
         ) from None
     return asdict(c)
+
+
+@router.put("/courses/{course_id}/taught-to")
+def change_taught_to(course_id: int, body: TaughtToRequest, department: HodDepartment, db: Db):
+    try:
+        return asdict(service.change_taught_to(db, department, course_id, body.taught_to))
+    except service.UnknownDepartment:
+        raise taught_to_unknown() from None
+    except service.NotFound:
+        raise not_found() from None
+
+
+def taught_to_unknown() -> HTTPException:
+    return HTTPException(
+        422,
+        "Choose who the Course is taught to from Departments with Students:"
+        f" {', '.join(service.STUDENT_DEPARTMENTS)}",
+    )
 
 
 # --- Lecturers ---------------------------------------------------------------------
@@ -178,6 +186,14 @@ def assign_lecturer(
         service.assign_lecturer(db, department, semester_id, course_id, body.lecturer_id)
     except service.NotFound:
         raise not_found() from None
+    except timetable.LecturerBusy as busy:
+        times = busy.times
+        raise HTTPException(
+            409,
+            f"{busy.lecturer_name} already teaches {busy.course_code} on"
+            f" {times.day.capitalize()} from {times.starts_at} to {times.ends_at}, when"
+            f" {busy.assigning_code} has a Lecture Slot. Move one of the two Lecture Slots first.",
+        ) from None
     return Response(status_code=204)
 
 

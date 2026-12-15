@@ -42,7 +42,8 @@ describe("Timetable", () => {
     render(Timetable, { semester: SEMESTER, onBack: vi.fn() });
 
     const slot = await screen.findByRole("button", { name: /COM 111, Monday, 08:00 to 10:00/ });
-    const monday = screen.getByRole("columnheader", { name: "Monday" });
+    const week = screen.getByRole("group", { name: "Timetable for 2026/2027 First" });
+    const monday = within(week).getByText("Monday");
     expect(monday).toBeTruthy();
     expect(within(slot).getByText("Dr Chinedu Okafor")).toBeTruthy();
   });

@@ -110,7 +110,7 @@ def test_two_slots_of_one_course_cannot_overlap(central_pc, hod, semester):
     r = add_slot(central_pc, hod, semester, "COM 113", "monday", "09:00", "11:00")
 
     assert r.status_code == 409
-    assert r.json()["detail"] == "COM 113 already has a lecture on Monday from 08:00 to 10:00."
+    assert r.json()["detail"] == "COM 113 already has a Lecture Slot on Monday from 08:00 to 10:00."
 
 
 def test_a_lecturer_cannot_be_timetabled_in_two_places_at_once(central_pc, hod, semester):
@@ -122,6 +122,30 @@ def test_a_lecturer_cannot_be_timetabled_in_two_places_at_once(central_pc, hod, 
     assert r.json()["detail"] == (
         "Dr Chinedu Okafor already teaches COM 111 on Monday from 08:00 to 10:00."
     )
+
+
+def test_assigning_a_lecturer_who_is_teaching_at_that_time_is_refused(central_pc, hod, semester):
+    add_slot(central_pc, hod, semester, "COM 111", "monday", "08:00", "10:00")
+    add_slot(central_pc, hod, semester, "COM 113", "monday", "09:00", "11:00")
+    path = f"/api/semesters/{semester['semester']}/courses/{semester['COM 113']}/lecturer"
+
+    r = central_pc.put(path, json={"lecturer_id": semester["okafor"]}, headers=hod)
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Dr Chinedu Okafor already teaches COM 111 on Monday from 08:00 to 10:00, when COM 113"
+        " has a Lecture Slot. Move one of the two Lecture Slots first."
+    )
+
+
+def test_a_lecturer_free_at_every_slot_is_assigned(central_pc, hod, semester):
+    add_slot(central_pc, hod, semester, "COM 111", "monday", "08:00", "10:00")
+    add_slot(central_pc, hod, semester, "COM 113", "monday", "10:00", "12:00")
+    path = f"/api/semesters/{semester['semester']}/courses/{semester['COM 113']}/lecturer"
+
+    r = central_pc.put(path, json={"lecturer_id": semester["okafor"]}, headers=hod)
+
+    assert r.status_code == 204, r.text
 
 
 def test_back_to_back_lectures_do_not_clash(central_pc, hod, semester):

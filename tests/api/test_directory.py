@@ -422,6 +422,46 @@ def test_a_course_lists_the_students_it_can_register(central_pc, hod):
     assert [s["matric_number"] for s in own] == ["ND/CS/24/001"]
 
 
+def test_hod_changes_who_a_course_is_taught_to(central_pc, hod):
+    course = central_pc.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+
+    r = central_pc.put(
+        f"/api/courses/{course}/taught-to", json={"taught_to": ["CS", "WF"]}, headers=hod
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["taught_to"] == ["CS", "WF"]
+    assert central_pc.get("/api/courses", headers=hod).json()[0]["taught_to"] == ["CS", "WF"]
+
+
+def test_only_the_owning_department_changes_who_a_course_is_taught_to(central_pc, hod):
+    course = central_pc.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+    welding = hod_of(central_pc, "WF")
+
+    r = central_pc.put(
+        f"/api/courses/{course}/taught-to", json={"taught_to": ["WF"]}, headers=welding
+    )
+
+    assert r.status_code == 404
+    r = central_pc.put(f"/api/courses/{course}/taught-to", json={"taught_to": []}, headers=hod)
+    assert r.status_code == 422
+
+
+def test_a_department_a_course_is_taught_to_does_not_see_the_course(central_pc, hod):
+    welding = hod_of(central_pc, "WF")
+    add_student(central_pc, welding, "ND/WF/24/001")
+    semester, course = ict_101_for_welding(central_pc, hod)
+    base = f"/api/semesters/{semester}/courses/{course}"
+
+    for path in (
+        f"{base}/students",
+        f"{base}/registrations",
+        f"/api/semesters/{semester}/timetable",
+    ):
+        assert central_pc.get(path, headers=welding).status_code == 404, path
+    assert central_pc.post(f"{base}/registrations/prefill", headers=welding).status_code == 404
+
+
 def test_a_course_is_taught_only_to_departments_with_students(central_pc, hod):
     ict_101 = {"code": "ICT 101", "title": "Introduction to Computing", "level": "ND I"}
     for taught_to in (["GNS"], ["XYZ"], []):

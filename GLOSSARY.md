@@ -55,7 +55,7 @@ _Avoid_: Master PIN, admin PIN
 ### Attendance
 
 **Course**:
-A unit of teaching owned by one **Department**, identified by a course code such as COM 111. It is taught to the **Students** of the Departments it names: its own by default (every Department's, for **General Studies**), or others', as when Computer Science teaches ICT 101 to Welding/Fabrication. The owning Department runs it, chooses its **Lecturer**, registers its Students and timetables it.
+A unit of teaching owned by one **Department**, identified by a course code such as COM 111. It is taught to the **Students** of the Departments it names: its own by default (every Department's, for **General Studies**), or others', as when Computer Science teaches ICT 101 to Welding/Fabrication. The owning Department runs it, chooses its **Lecturer**, registers its Students and timetables it, and can change who it is taught to at any time; the Departments it is taught to see nothing of it.
 _Avoid_: Subject, module, class
 
 **Course Registration**:
@@ -91,7 +91,7 @@ One weekly time a **Course** is taught in a **Semester**: a day, Monday to Satur
 _Avoid_: Period, class time
 
 **Outside the Timetable**:
-Said of a **Class Session** opened at no **Lecture Slot** of its **Course** (or more than 15 minutes before one starts): a make-up or extra lecture. It is allowed, and marked so. A Course with no Lecture Slots is never outside the Timetable.
+Said of a **Class Session** opened at no **Lecture Slot** of its **Course** (or more than 15 minutes before one starts): a make-up or extra Class Session. It is allowed, and marked so. A Course with no Lecture Slots is never outside the Timetable.
 _Avoid_: Unscheduled, illegal
 
 **Class Session**:

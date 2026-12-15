@@ -7,9 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from nkfi_attendance.db.database import Database
-from nkfi_attendance.deps import current_department, get_db
-from nkfi_attendance.directory.routes import not_found
-from nkfi_attendance.directory.service import NotFound
+from nkfi_attendance.deps import current_department, get_db, not_found
 from nkfi_attendance.timetable import service
 from nkfi_attendance.timetable.models import LectureSlotRequest
 
@@ -26,24 +24,30 @@ def slot_json(slot: service.LectureSlot) -> dict[str, object]:
         "lecturer": (
             {"id": slot.lecturer.id, "name": slot.lecturer.name} if slot.lecturer else None
         ),
-        "day": slot.day,
-        "starts_at": slot.starts_at,
-        "ends_at": slot.ends_at,
+        **times_json(slot.times),
     }
 
 
+def times_json(times: service.SlotTimes) -> dict[str, str]:
+    return {"day": times.day, "starts_at": times.starts_at, "ends_at": times.ends_at}
+
+
+def when(times: service.SlotTimes) -> str:
+    return f"on {times.day.capitalize()} from {times.starts_at} to {times.ends_at}"
+
+
 def clash(error: service.CourseClash | service.LecturerClash) -> HTTPException:
-    when = f"on {error.day.capitalize()} from {error.starts_at} to {error.ends_at}"
+    at = when(error.times)
     if isinstance(error, service.CourseClash):
-        return HTTPException(409, f"{error.course_code} already has a lecture {when}.")
-    return HTTPException(409, f"{error.lecturer_name} already teaches {error.course_code} {when}.")
+        return HTTPException(409, f"{error.course_code} already has a Lecture Slot {at}.")
+    return HTTPException(409, f"{error.lecturer_name} already teaches {error.course_code} {at}.")
 
 
 @router.get("/semesters/{semester_id}/timetable")
 def timetable(semester_id: int, department: HodDepartment, db: Db):
     try:
         slots = service.timetable(db, department, semester_id)
-    except NotFound:
+    except service.NotFound:
         raise not_found() from None
     return {"lecture_slots": [slot_json(s) for s in slots]}
 
@@ -57,10 +61,8 @@ def add_lecture_slot(
     db: Db,
 ):
     try:
-        slot = service.add_lecture_slot(
-            db, department, semester_id, course_id, body.day, body.starts_at, body.ends_at
-        )
-    except NotFound:
+        slot = service.add_lecture_slot(db, department, semester_id, course_id, body.times())
+    except service.NotFound:
         raise not_found() from None
     except (service.CourseClash, service.LecturerClash) as error:
         raise clash(error) from None
@@ -72,10 +74,8 @@ def move_lecture_slot(
     semester_id: int, slot_id: int, body: LectureSlotRequest, department: HodDepartment, db: Db
 ):
     try:
-        slot = service.move_lecture_slot(
-            db, department, semester_id, slot_id, body.day, body.starts_at, body.ends_at
-        )
-    except NotFound:
+        slot = service.move_lecture_slot(db, department, semester_id, slot_id, body.times())
+    except service.NotFound:
         raise not_found() from None
     except (service.CourseClash, service.LecturerClash) as error:
         raise clash(error) from None
@@ -86,6 +86,6 @@ def move_lecture_slot(
 def remove_lecture_slot(semester_id: int, slot_id: int, department: HodDepartment, db: Db):
     try:
         service.remove_lecture_slot(db, department, semester_id, slot_id)
-    except NotFound:
+    except service.NotFound:
         raise not_found() from None
     return Response(status_code=204)

@@ -10,6 +10,7 @@ Students of its own, teaches every Department's, and sees them all.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -137,7 +138,7 @@ class Course:
     title: str
     level: Level
     # The Departments whose Students it is taught to, in DEPARTMENTS order
-    # (read through the courses_with_audience view).
+    # (read through the courses_with_taught_to view).
     taught_to: tuple[str, ...]
 
 
@@ -151,7 +152,7 @@ def _course(row: sqlite3.Row) -> Course:
     return Course(row["id"], row["department"], row["code"], row["title"], row["level"], taught_to)
 
 
-def default_audience(department: str) -> tuple[str, ...]:
+def default_taught_to(department: str) -> tuple[str, ...]:
     """Who a new Course is taught to unless the HOD says otherwise."""
     return STUDENT_DEPARTMENTS if department == GENERAL_STUDIES else (department,)
 
@@ -165,9 +166,9 @@ def create_course(
     taught_to: Iterable[str] | None = None,
 ) -> Course:
     """`taught_to` names Departments with Students; unknown codes raise UnknownDepartment."""
-    audience = _in_order(taught_to) if taught_to is not None else default_audience(department)
-    if not audience or set(taught_to or ()) - set(STUDENT_DEPARTMENTS):
-        raise UnknownDepartment(",".join(taught_to or ()))
+    departments = (
+        _students_of(taught_to) if taught_to is not None else default_taught_to(department)
+    )
     with db.connect() as conn:
         try:
             cur = conn.execute(
@@ -176,17 +177,45 @@ def create_course(
             )
         except sqlite3.IntegrityError:
             raise Duplicate from None
-        conn.executemany(
-            "INSERT INTO course_audiences (course_id, department) VALUES (?, ?)",
-            [(cur.lastrowid, d) for d in audience],
-        )
-    return Course(_new_id(cur), department, code, title, level, audience)
+        _set_taught_to(conn, _new_id(cur), departments)
+    return Course(_new_id(cur), department, code, title, level, departments)
+
+
+def change_taught_to(
+    db: Database, department: str, course_id: int, taught_to: Iterable[str]
+) -> Course:
+    """Teach one of the Department's Courses to other Departments' Students. Course
+    Registrations already made stay."""
+    departments = _students_of(taught_to)
+    with db.connect() as conn:
+        _check_course(conn, department, course_id)
+        conn.execute("DELETE FROM course_taught_to WHERE course_id = ?", (course_id,))
+        _set_taught_to(conn, course_id, departments)
+        row = conn.execute(
+            "SELECT * FROM courses_with_taught_to WHERE id = ?", (course_id,)
+        ).fetchone()
+    return _course(row)
+
+
+def _students_of(taught_to: Iterable[str]) -> tuple[str, ...]:
+    """The Departments named, in order, if each has Students; otherwise UnknownDepartment."""
+    named = list(taught_to)
+    if not named or set(named) - set(STUDENT_DEPARTMENTS):
+        raise UnknownDepartment(",".join(named))
+    return _in_order(named)
+
+
+def _set_taught_to(conn: sqlite3.Connection, course_id: int, departments: Iterable[str]) -> None:
+    conn.executemany(
+        "INSERT INTO course_taught_to (course_id, department) VALUES (?, ?)",
+        [(course_id, d) for d in departments],
+    )
 
 
 def list_courses(db: Database, department: str) -> list[Course]:
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM courses_with_audience WHERE department = ? ORDER BY code",
+            "SELECT * FROM courses_with_taught_to WHERE department = ? ORDER BY code",
             (department,),
         ).fetchall()
     return [_course(r) for r in rows]
@@ -293,7 +322,7 @@ def semester_courses(db: Database, department: str, semester_id: int) -> list[Se
                    (SELECT COUNT(*) FROM course_registrations r
                      WHERE r.semester_id = sc.semester_id AND r.course_id = c.id) AS registered
               FROM semester_courses sc
-              JOIN courses_with_audience c ON c.id = sc.course_id
+              JOIN courses_with_taught_to c ON c.id = sc.course_id
               LEFT JOIN lecturers l ON l.id = sc.lecturer_id
              WHERE sc.semester_id = ?
              ORDER BY c.code
@@ -322,10 +351,56 @@ def assign_lecturer(
             lecturer_id,
             department,
         )
+        # The Timetable builds on the directory, so it is imported here, not at the top.
+        from nkfi_attendance.timetable import service as timetable
+
+        timetable.check_lecturer_free(conn, semester_id, course_id, lecturer_id)
         conn.execute(
             "UPDATE semester_courses SET lecturer_id = ? WHERE semester_id = ? AND course_id = ?",
             (lecturer_id, semester_id, course_id),
         )
+
+
+@dataclass(frozen=True)
+class CourseRun:
+    """A Course a Semester runs, and its Lecturer once chosen."""
+
+    course: Course
+    lecturer: Lecturer | None
+
+
+def course_runs(
+    conn: sqlite3.Connection, runs: Iterable[tuple[int, int]]
+) -> dict[tuple[int, int], CourseRun]:
+    """Each (Semester, Course) pair's Course and Lecturer, for modules building on Semesters."""
+    rows = conn.execute(
+        """
+        SELECT sc.semester_id, c.*, l.id AS lecturer_id, l.name AS lecturer_name
+          FROM semester_courses sc
+          JOIN courses_with_taught_to c ON c.id = sc.course_id
+          LEFT JOIN lecturers l ON l.id = sc.lecturer_id
+         WHERE (sc.semester_id, sc.course_id) IN
+               (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))
+        """,
+        (json.dumps(list(runs)),),
+    ).fetchall()
+    return {
+        (r["semester_id"], r["id"]): CourseRun(
+            _course(r),
+            Lecturer(r["lecturer_id"], r["lecturer_name"]) if r["lecturer_id"] else None,
+        )
+        for r in rows
+    }
+
+
+def overlapping_semesters(conn: sqlite3.Connection, semester_id: int) -> list[int]:
+    """Every Semester, of any Department, whose dates overlap this one's, itself included."""
+    rows = conn.execute(
+        "SELECT s.id FROM semesters s JOIN semesters this ON this.id = ?"
+        " WHERE s.starts_on <= this.ends_on AND this.starts_on <= s.ends_on",
+        (semester_id,),
+    ).fetchall()
+    return [r["id"] for r in rows]
 
 
 @dataclass(frozen=True)
@@ -354,7 +429,7 @@ def courses_taught_by(
             SELECT s.id AS semester_id, s.name AS semester_name, s.starts_on, s.ends_on, c.*
               FROM semester_courses sc
               JOIN semesters s ON s.id = sc.semester_id
-              JOIN courses_with_audience c ON c.id = sc.course_id
+              JOIN courses_with_taught_to c ON c.id = sc.course_id
              WHERE sc.lecturer_id = ? AND s.department = ? AND s.ends_on >= ?
              ORDER BY s.starts_on, c.code
             """,
@@ -456,7 +531,7 @@ def _check_registrable(conn: sqlite3.Connection, course_id: int, student_id: int
     row = conn.execute(
         """
         SELECT 1 FROM students s
-          JOIN course_audiences a ON a.department = s.department AND a.course_id = ?
+          JOIN course_taught_to a ON a.department = s.department AND a.course_id = ?
          WHERE s.id = ?
         """,
         (course_id, student_id),
@@ -474,7 +549,7 @@ def registrable_students(
         rows = conn.execute(
             """
             SELECT s.* FROM students s
-              JOIN course_audiences a ON a.department = s.department AND a.course_id = ?
+              JOIN course_taught_to a ON a.department = s.department AND a.course_id = ?
              ORDER BY s.matric_number
             """,
             (course_id,),
@@ -523,7 +598,7 @@ def prefill_course_registrations(
                    (semester_id, course_id, student_id, registered_at)
             SELECT :semester, c.id, s.id, :now
               FROM courses c
-              JOIN course_audiences a ON a.course_id = c.id
+              JOIN course_taught_to a ON a.course_id = c.id
               JOIN students s ON s.level = c.level AND s.department = a.department
              WHERE c.id = :course
             """,

@@ -10,7 +10,7 @@ export const dayName = (day: string) => day.charAt(0).toUpperCase() + day.slice(
 export const slotText = (slot: Slot) =>
   `${dayName(slot.day)}, ${slot.starts_at} to ${slot.ends_at}`;
 
-/** Monday to Friday, with Saturday only when a lecture falls on it. */
+/** Monday to Friday, with Saturday only when a Lecture Slot falls on it. */
 export function gridDays(slots: readonly Slot[]): Day[] {
   const weekdays = DAYS.slice(0, 5);
   return slots.some((s) => s.day === "saturday") ? [...weekdays, "saturday"] : weekdays;
@@ -21,7 +21,7 @@ const minutes = (time: string) => {
   return hours * 60 + mins;
 };
 
-/** The hours the grid shows: 8am to 5pm, stretched to fit any earlier or later lecture. */
+/** The hours the grid shows: 8am to 5pm, stretched to fit any earlier or later Lecture Slot. */
 export function gridHours(slots: readonly Slot[]): { first: number; last: number } {
   const starts = slots.map((s) => Math.floor(minutes(s.starts_at) / 60));
   const ends = slots.map((s) => Math.ceil(minutes(s.ends_at) / 60));
