@@ -6,7 +6,7 @@
 
 ## 1. Problem
 
-Attendance is taken by hand across 5 National Diploma (ND) Departments: Computer Science, Electrical Engineering, Welding, Automotive Mechatronics and General Studies. Classes are about 50 Students across ND I and ND II, roughly 500 Students in total. Paper attendance allows proxy attendance, sheets get lost, and checking the mandatory 75% Exam Eligibility rule at the end of the Semester is slow.
+Attendance is taken by hand across 5 National Diploma (ND) Departments: Computer Science, Electrical/Electronic, Welding/Fabrication, Automobile and General Studies. Classes are about 50 Students across ND I and ND II, roughly 500 Students in total. Paper attendance allows proxy attendance, sheets get lost, and checking the mandatory 75% Exam Eligibility rule at the end of the Semester is slow.
 
 Power outages and unreliable internet (MTN/Airtel drops) are common in lecture halls and departmental offices. The system must therefore run fully offline on a laptop battery, recognise darker complexions accurately in dim halls, and produce attendance records that can be checked for alteration.
 

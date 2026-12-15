@@ -7,7 +7,7 @@ Offline-first facial attendance for the National Diploma (ND) programmes at NKFI
 ### Organisation
 
 **Department**:
-An academic unit that owns **Courses** and, except for **General Studies**, has its own **Students**. The departments are Computer Science, Electrical Engineering, Welding, Automotive Mechatronics and General Studies.
+An academic unit that owns **Courses** and, except for **General Studies**, has its own **Students**. The departments are Computer Science, Electrical/Electronic, Welding/Fabrication, Automobile and General Studies.
 _Avoid_: Faculty, programme
 
 **General Studies**:

@@ -31,9 +31,9 @@ STATIC = Path(__file__).parent / "static"
 
 DEPARTMENTS = [
     ("CS", "Computer Science"),
-    ("EE", "Electrical Engineering"),
-    ("WLD", "Welding"),
-    ("AME", "Automotive Mechatronics"),
+    ("EE", "Electrical/Electronic"),
+    ("WF", "Welding/Fabrication"),
+    ("AUT", "Automobile"),
     ("GNS", "General Studies"),
 ]
 
