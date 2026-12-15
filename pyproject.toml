@@ -1,0 +1,30 @@
+[project]
+name = "nkfi-attendance"
+version = "0.1.0"
+description = "Offline-first facial attendance for NKFI's ND programmes"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx2",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nkfi_attendance"]
+
+[tool.setuptools.package-data]
+nkfi_attendance = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

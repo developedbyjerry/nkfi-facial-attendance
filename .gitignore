@@ -14,3 +14,7 @@ test_images/
 # Machine-local Claude Code files (skills are symlinks into .agents/skills)
 .claude/skills/
 .claude/settings.local.json
+
+# Local app data (attendance database)
+data/
+*.egg-info/

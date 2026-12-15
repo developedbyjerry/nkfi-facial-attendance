@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "skills": {
     "ask-matt": {
       "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
@@ -34,6 +35,12 @@
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
+    },
+    "frontend-design": {
+      "source": "anthropics/skills",
+      "sourceType": "github",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "computedHash": "106acf230014cbb43ca34e6410371321b56ca742f9ee0442e8ec05bf02eb0384"
     },
     "grill-me": {
       "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
@@ -189,6 +196,5 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     }
-  },
-  "version": 2
+  }
 }

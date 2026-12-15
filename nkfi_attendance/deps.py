@@ -1,0 +1,68 @@
+"""FastAPI dependencies. Tests swap the clock and Face Engine via app.dependency_overrides."""
+
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from nkfi_attendance.access import Access
+from nkfi_attendance.clock import Clock
+from nkfi_attendance.db import Database
+from nkfi_attendance.face_engine import FaceEngine
+
+CENTRAL_PC = "central_pc"
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def get_clock(request: Request) -> Clock:
+    return request.app.state.clock
+
+
+def get_face_engine(request: Request) -> FaceEngine:
+    return request.app.state.face_engine
+
+
+def get_db(request: Request) -> Database:
+    return request.app.state.db
+
+
+def get_access(db: Database = Depends(get_db)) -> Access:
+    return Access(db)
+
+
+def get_role(db: Database = Depends(get_db)) -> str | None:
+    with db.connect() as conn:
+        row = conn.execute("SELECT value FROM machine WHERE key = 'role'").fetchone()
+    return row["value"] if row else None
+
+
+def require_central_pc(role: str | None = Depends(get_role)) -> None:
+    if role != CENTRAL_PC:
+        raise HTTPException(409, "This machine has not been set up as the Central PC")
+
+
+def get_token(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> str:
+    if credentials is None:
+        raise HTTPException(401, "Log in first")
+    return credentials.credentials
+
+
+def current_department(
+    _: None = Depends(require_central_pc),
+    token: str = Depends(get_token),
+    access: Access = Depends(get_access),
+    clock: Clock = Depends(get_clock),
+) -> str:
+    """The Department code of the logged-in HOD."""
+    department = access.department_for(token, clock.now())
+    if department is None:
+        raise HTTPException(401, "Your login has ended. Log in again")
+    return department
+
+
+def own_department(code: str, department: str = Depends(current_department)) -> str:
+    """Allow access to `code` only for that Department's own HOD."""
+    if code != department:
+        raise HTTPException(403, "You can only manage your own Department")
+    return code

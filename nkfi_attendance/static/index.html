@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NKFI Attendance</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="wordmark">
+        <span class="wordmark-mark">NKFI</span>
+        <span class="wordmark-name">Attendance register</span>
+      </div>
+      <p id="machineRole" class="machine-role">Central PC</p>
+      <nav id="hodNav" class="hod-nav" hidden>
+        <button type="button" class="quiet" id="changePinBtn">Change PIN</button>
+        <button type="button" class="quiet" id="logoutBtn">Log out</button>
+      </nav>
+    </header>
+
+    <main class="page">
+      <p id="message" class="message" role="status" hidden></p>
+
+      <!-- First-run setup -->
+      <section id="setupView" hidden>
+        <h1>Set up this computer</h1>
+        <p class="lede">
+          The Central PC keeps the master attendance record for every
+          Department. Set it up once, on the computer in the HOD's office.
+        </p>
+        <button type="button" id="setupBtn">Make this the Central PC</button>
+      </section>
+
+      <!-- Department picker -->
+      <section id="departmentsView" hidden>
+        <h1>Which Department are you?</h1>
+        <ul id="departmentList" class="register"></ul>
+      </section>
+
+      <!-- Set initial HOD PIN or log in -->
+      <section id="pinView" hidden>
+        <h1 id="pinTitle"></h1>
+        <p id="pinHelp" class="lede"></p>
+        <form id="pinForm" class="pin-form" autocomplete="off">
+          <label for="pinInput">HOD PIN</label>
+          <div class="pin">
+            <input id="pinInput" class="pin-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          </div>
+          <div id="confirmRow">
+            <label for="pinConfirm">Type it again</label>
+            <div class="pin">
+              <input id="pinConfirm" class="pin-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="submit" id="pinSubmit"></button>
+            <button type="button" class="quiet" id="pinBack">Choose another Department</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Logged-in HOD home -->
+      <section id="homeView" hidden>
+        <h1 id="homeTitle"></h1>
+        <p class="lede">You're logged in as this Department's HOD.</p>
+        <ul class="register upcoming" aria-label="Coming next">
+          <li><span class="line-name">Semester and Courses</span><span class="line-note">Next update</span></li>
+          <li><span class="line-name">Students and Face Enrollment</span><span class="line-note">Next update</span></li>
+          <li><span class="line-name">Attendance and Exam Eligibility</span><span class="line-note">Later</span></li>
+        </ul>
+      </section>
+
+      <!-- Change HOD PIN -->
+      <section id="changePinView" hidden>
+        <h1>Change your HOD PIN</h1>
+        <p class="lede">Anyone else logged in to this Department will be logged out.</p>
+        <form id="changePinForm" class="pin-form" autocomplete="off">
+          <label for="currentPin">Current PIN</label>
+          <div class="pin">
+            <input id="currentPin" class="pin-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          </div>
+          <label for="newPin">New PIN</label>
+          <div class="pin">
+            <input id="newPin" class="pin-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          </div>
+          <label for="newPinConfirm">Type the new PIN again</label>
+          <div class="pin">
+            <input id="newPinConfirm" class="pin-input" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          </div>
+          <div class="actions">
+            <button type="submit">Change PIN</button>
+            <button type="button" class="quiet" id="changePinCancel">Cancel</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
