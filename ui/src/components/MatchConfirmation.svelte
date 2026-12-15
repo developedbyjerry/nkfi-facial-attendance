@@ -20,13 +20,13 @@
 <section class="confirmation" aria-labelledby="confirmation-heading">
   <h2 id="confirmation-heading">{only ? `Is this ${only.name}?` : "Which Student is this?"}</h2>
   <p class="hint">
-    The camera isn't sure. Compare the Student in front of you with the enrollment photo before you
+    The camera isn't sure. Compare the Student in front of you with the Enrollment Photo before you
     mark them Present.
   </p>
   <ul>
     {#each candidates as student (student.id)}
       <li>
-        <img src={student.photo} alt={`Enrollment photo of ${student.name}`} />
+        <img src={student.photo} alt={`Enrollment Photo of ${student.name}`} />
         <span class="who">{student.name}<span class="matric">{student.matric_number}</span></span>
         <button type="button" onclick={() => onChoose(student)} disabled={busy}>
           Yes, this is {student.name}

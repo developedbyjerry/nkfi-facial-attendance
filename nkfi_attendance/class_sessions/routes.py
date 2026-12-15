@@ -34,6 +34,7 @@ ClockDep = Annotated[Clock, Depends(get_clock)]
 
 MAX_FRAME = 4 * 1024 * 1024
 NOT_FOUND = "There's no such Class Session on this laptop"
+LOCKED = "Too many wrong PINs. Try again in a few minutes"
 WRONG_PIN = (
     "That Lecturer PIN is wrong. Type the PIN you use on the Central PC. A PIN changed there"
     " reaches this laptop with its next Capture Pack"
@@ -91,6 +92,7 @@ def session_json(session: service.ClassSession) -> dict[str, object]:
         "present": session.present,
         "expected": session.expected,
         "marks": [mark_json(s) for s in session.students],
+        "uncertain_match": [candidate_json(session.id, s) for s in session.uncertain_match],
     }
 
 
@@ -104,8 +106,7 @@ def mark_json(student: service.ExpectedStudent) -> dict[str, object]:
         "student": student_json(student),
         "status": student.status,
         "marked_at": student.marked_at.isoformat() if student.marked_at else None,
-        "confirmed": student.confirmed,
-        "manual": student.manual,
+        "method": student.method,
         "reason": student.manual_reason,
     }
 
@@ -114,7 +115,7 @@ def candidate_json(session_id: int, student: service.ExpectedStudent) -> dict[st
     """A Student an uncertain match might be, with where to fetch their enrollment photo."""
     return {
         **student_json(student),
-        "photo": f"/api/class-sessions/{session_id}/students/{student.id}/face-photo",
+        "photo": f"/api/class-sessions/{session_id}/students/{student.id}/enrollment-photo",
     }
 
 
@@ -163,7 +164,7 @@ def open_class_session(
             db, access, pack, body.semester_id, body.course_id, body.pin, clock.now()
         )
     except LockedOut:
-        raise HTTPException(429, "Too many wrong PINs. Try again in a few minutes") from None
+        raise HTTPException(429, LOCKED) from None
     except WrongPin:
         raise HTTPException(401, WRONG_PIN) from None
     except service.NotOffered:
@@ -271,7 +272,7 @@ def manual_mark(
     except service.Closed:
         raise HTTPException(409, CLOSED) from None
     except LockedOut:
-        raise HTTPException(429, "Too many wrong PINs. Try again in a few minutes") from None
+        raise HTTPException(429, LOCKED) from None
     except WrongPin:
         raise HTTPException(401, WRONG_PIN) from None
     except service.NotExpected:
@@ -283,14 +284,18 @@ def manual_mark(
     return session_json(session)
 
 
-@router.get("/class-sessions/{session_id}/students/{student_id}/face-photo")
-def face_photo(session_id: int, student_id: int, db: Db, pack: Pack):
+@router.get("/class-sessions/{session_id}/students/{student_id}/enrollment-photo")
+def enrollment_photo(session_id: int, student_id: int, db: Db, pack: Pack):
     try:
-        photo = service.face_photo(db, pack, session_id, student_id)
+        photo = service.enrollment_photo(db, pack, session_id, student_id)
     except (service.NotFound, service.NotExpected):
         raise HTTPException(404, "This Class Session doesn't expect that Student") from None
-    except service.NoPhoto:
-        raise HTTPException(404, "This Student has no enrollment photo yet") from None
+    except service.NoEnrollmentPhoto:
+        raise HTTPException(
+            404,
+            "This Student has no Enrollment Photo yet. Check their school ID card instead, and"
+            " ask the HOD to enroll their face",
+        ) from None
     return Response(photo, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 

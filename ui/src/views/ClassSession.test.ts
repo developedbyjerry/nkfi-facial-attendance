@@ -10,8 +10,7 @@ const KEMI = { id: 3, matric_number: "ND/CS/24/003", name: "Kemi Ajayi" };
 const UNMARKED = {
   status: null,
   marked_at: null,
-  confirmed: false,
-  manual: false,
+  method: null,
   reason: null,
 } as const;
 
@@ -23,6 +22,7 @@ const OPEN: Session = {
   opened_at: "2027-01-11T08:00:00+00:00",
   closed_at: null,
   outside_timetable: false,
+  uncertain_match: [],
   present: 1,
   expected: 2,
   marks: [
@@ -94,13 +94,13 @@ describe("ClassSession", () => {
     const session: Session = {
       ...OPEN,
       marks: [
-        { ...OPEN.marks[0], confirmed: true },
+        { ...OPEN.marks[0], method: "confirmed" },
         {
           ...UNMARKED,
           student: KEMI,
           status: "present",
           marked_at: "2027-01-11T08:05:00+00:00",
-          manual: true,
+          method: "manual",
           reason: "Not enrolled yet",
         },
       ],
@@ -124,7 +124,7 @@ describe("ClassSession", () => {
           student: KEMI,
           status: "present",
           marked_at: "2027-01-11T08:05:00+00:00",
-          manual: true,
+          method: "manual",
           reason: "Camera failed",
         },
       ],
@@ -160,5 +160,16 @@ describe("ClassSession", () => {
     });
 
     expect(screen.queryByRole("button", { name: /by hand/ })).toBeNull();
+  });
+
+  it("asks again about a match still waiting for the Lecturer after a reload", () => {
+    laptopAnswers();
+    const photo = "/api/class-sessions/4/students/3/enrollment-photo";
+    render(ClassSession, {
+      session: { ...OPEN, uncertain_match: [{ ...KEMI, photo }] },
+      onDone: vi.fn(),
+    });
+
+    expect(screen.getByRole("heading", { name: "Is this Kemi Ajayi?" })).toBeTruthy();
   });
 });

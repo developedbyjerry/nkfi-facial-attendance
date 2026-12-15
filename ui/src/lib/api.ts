@@ -374,10 +374,12 @@ export type AttendanceMark = {
   /** null until the Student is marked; closing marks the rest Absent. */
   status: "present" | "absent" | null;
   marked_at: string | null;
-  /** Present because the Lecturer confirmed an uncertain match. */
-  confirmed: boolean;
-  /** Present by a Manual Mark, with the Lecturer's reason. */
-  manual: boolean;
+  /**
+   * How a Present mark was made: a confident match, an uncertain one the Lecturer confirmed,
+   * or a Manual Mark. Null until marked, and for Absent.
+   */
+  method: "matched" | "confirmed" | "manual" | null;
+  /** The Lecturer's reason, for a Manual Mark. */
   reason: string | null;
 };
 
@@ -390,6 +392,8 @@ export type ClassSession = {
   closed_at: string | null;
   /** Opened outside every Lecture Slot of its Course: a make-up or extra lecture. */
   outside_timetable: boolean;
+  /** An uncertain match waiting for the Lecturer, closest first; empty when none is. */
+  uncertain_match: Candidate[];
   present: number;
   expected: number;
   marks: AttendanceMark[];
@@ -420,7 +424,7 @@ export type Scan = {
   candidates: Candidate[];
 };
 
-/** A Student an uncertain match might be, with the path of their enrollment photo. */
+/** A Student an uncertain match might be, with the path of their Enrollment Photo. */
 export type Candidate = MarkedStudent & { photo: string };
 
 /** The Courses this laptop's Lecturer can open a Class Session for today. */

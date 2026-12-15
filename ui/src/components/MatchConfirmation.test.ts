@@ -7,13 +7,13 @@ const NGOZI = {
   id: 1,
   matric_number: "ND/CS/24/001",
   name: "Ngozi Eze",
-  photo: "/api/class-sessions/4/students/1/face-photo",
+  photo: "/api/class-sessions/4/students/1/enrollment-photo",
 };
 const IBRAHIM = {
   id: 2,
   matric_number: "ND/CS/24/002",
   name: "Ibrahim Sani",
-  photo: "/api/class-sessions/4/students/2/face-photo",
+  photo: "/api/class-sessions/4/students/2/enrollment-photo",
 };
 
 describe("MatchConfirmation", () => {
@@ -22,7 +22,7 @@ describe("MatchConfirmation", () => {
     render(MatchConfirmation, { candidates: [NGOZI], busy: false, onChoose, onNone: vi.fn() });
 
     expect(screen.getByRole("heading", { name: "Is this Ngozi Eze?" })).toBeTruthy();
-    const photo = screen.getByRole("img", { name: "Enrollment photo of Ngozi Eze" });
+    const photo = screen.getByRole("img", { name: "Enrollment Photo of Ngozi Eze" });
     expect(photo.getAttribute("src")).toBe(NGOZI.photo);
     await fireEvent.click(screen.getByRole("button", { name: "Yes, this is Ngozi Eze" }));
 

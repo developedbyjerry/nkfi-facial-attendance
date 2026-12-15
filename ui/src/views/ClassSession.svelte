@@ -43,7 +43,10 @@
   let confirming = $state(false);
   let busy = $state(false);
   // An uncertain match waiting for the Lecturer: scanning pauses until they choose.
-  let uncertain = $state<Candidate[] | null>(null);
+  // svelte-ignore state_referenced_locally
+  let uncertain = $state<Candidate[] | null>(
+    start.uncertain_match.length ? start.uncertain_match : null,
+  );
   // The Student being given a Manual Mark, with the reason and PIN typed for it.
   let marking = $state<MarkedStudent | null>(null);
   let reason = $state("");
@@ -219,9 +222,9 @@
       <span class="line-note {mark.status ?? 'unmarked'}">
         {#if mark.status === "present"}
           Present{mark.marked_at ? `, ${formatTime(mark.marked_at)}` : ""}
-          {#if mark.manual}
+          {#if mark.method === "manual"}
             <span class="how">Manual Mark: {mark.reason}</span>
-          {:else if mark.confirmed}
+          {:else if mark.method === "confirmed"}
             <span class="how">confirmed by you</span>
           {/if}
         {:else if mark.status === "absent"}

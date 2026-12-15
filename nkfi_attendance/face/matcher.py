@@ -6,7 +6,7 @@ means nothing to it (ADR-0002). A match falls in one of four bands:
 - confident: one Student, close enough to mark Present without asking;
 - borderline: one Student, close enough to ask the Lecturer but not to mark alone;
 - ambiguous: two Students both close enough to ask about, too near each other to choose;
-- unknown: nobody close enough, so nobody is marked.
+- not_recognised: nobody close enough, so nobody is marked.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class Candidate:
     similarity: float
 
 
-Band = Literal["confident", "borderline", "ambiguous", "unknown"]
+Band = Literal["confident", "borderline", "ambiguous", "not_recognised"]
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ def match(face: FaceObservation, enrolled: Mapping[int, Enrolled], rules: MatchR
         reverse=True,
     )
     if not ranked or ranked[0].similarity < rules.borderline_similarity:
-        return Match("unknown", ())
+        return Match("not_recognised", ())
     best, runner_up = ranked[0], ranked[1] if len(ranked) > 1 else None
     if (
         runner_up
