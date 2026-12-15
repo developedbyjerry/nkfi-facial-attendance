@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
+from nkfi_attendance.devices.keystore import KeyStore
 from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.machine import service as machine
@@ -31,6 +32,14 @@ def get_db(request: Request) -> Database:
     return request.app.state.db
 
 
+def get_scrypt_cost(request: Request) -> int:
+    return request.app.state.scrypt_cost
+
+
+def get_key_store(request: Request) -> KeyStore:
+    return request.app.state.key_store
+
+
 def get_access(request: Request, db: Database = Depends(get_db)) -> Access:
     return Access(db, scrypt_cost=request.app.state.scrypt_cost)
 
@@ -40,8 +49,21 @@ def get_role(db: Database = Depends(get_db)) -> str | None:
 
 
 def require_central_pc(role: str | None = Depends(get_role)) -> None:
+    if role == machine.CAPTURE_DEVICE:
+        raise HTTPException(
+            409, "This laptop is a Capture Device. Do this on the Central PC instead"
+        )
     if role != machine.CENTRAL_PC:
         raise HTTPException(409, "This machine has not been set up as the Central PC")
+
+
+def require_capture_device(role: str | None = Depends(get_role)) -> None:
+    if role == machine.CENTRAL_PC:
+        raise HTTPException(
+            409, "This machine is the Central PC. Do this on the Lecturer's Capture Device"
+        )
+    if role != machine.CAPTURE_DEVICE:
+        raise HTTPException(409, "This machine has not been set up as a Capture Device")
 
 
 def get_token(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> str:

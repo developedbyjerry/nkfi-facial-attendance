@@ -30,15 +30,23 @@ export class ApiError extends Error {
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
+/** A file's bytes sent as they are, rather than as JSON. */
+class FileBody {
+  constructor(readonly data: Blob) {}
+}
+
 /** One request with the HOD's login; a refusal becomes an ApiError. */
 async function request(method: Method, path: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const file = body instanceof FileBody;
+  const headers: Record<string, string> = {
+    "Content-Type": file ? "application/octet-stream" : "application/json",
+  };
   const token = hodToken.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: file ? body.data : body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
     const data: unknown = await res.json().catch(() => null);
@@ -85,11 +93,11 @@ export function errorText(error: unknown): string {
 
 const departmentPath = (code: string) => `/api/departments/${encodeURIComponent(code)}`;
 
-export const getSetup = () =>
-  api<{ configured: boolean; role: string | null }>("GET", "/api/setup");
+export const getSetup = () => api<{ configured: boolean; role: Role | null }>("GET", "/api/setup");
 
-export const setUpCentralPc = () =>
-  api<{ role: string }>("POST", "/api/setup", { role: "central_pc" });
+export type Role = "central_pc" | "capture_device";
+
+export const setUpMachine = (role: Role) => api<{ role: Role }>("POST", "/api/setup", { role });
 
 export const listDepartments = () => api<Department[]>("GET", "/api/departments");
 
@@ -241,3 +249,57 @@ export const addFaceSnapshots = (
   studentId: number,
   body: { snapshots: string[]; different_from: number[] },
 ) => api<FaceEnrollment>("POST", `/api/students/${studentId}/face-snapshots`, body);
+
+// --- Capture Devices and Capture Packs (#8) -----------------------------------------------
+
+export type CaptureDevice = {
+  id: number;
+  name: string;
+  lecturer: Lecturer;
+  registered_at: string;
+  revoked_at: string | null;
+  packs_built: number;
+};
+
+/** Shown once, at registration: the Key Code and the Device Key File it opens. */
+export type Registration = CaptureDevice & { code: string; key_file: string };
+
+export const listCaptureDevices = () => api<CaptureDevice[]>("GET", "/api/capture-devices");
+
+export const registerCaptureDevice = (lecturerId: number, name: string) =>
+  api<Registration>("POST", "/api/capture-devices", { lecturer_id: lecturerId, name });
+
+export const revokeCaptureDevice = (deviceId: number) =>
+  api<null>("POST", `/api/capture-devices/${deviceId}/revoke`);
+
+export async function buildCapturePack(deviceId: number): Promise<Blob> {
+  const res = await request("POST", `/api/capture-devices/${deviceId}/capture-packs`);
+  return res.blob();
+}
+
+// On the Capture Device itself.
+
+export type CapturePack = {
+  version: number;
+  built_at: string;
+  loaded_at: string;
+  courses: { code: string; title: string; semester: string; students: number }[];
+  students: number;
+  enrolled: number;
+};
+
+export type ThisDevice = {
+  device_name: string;
+  lecturer: Lecturer;
+  department: string;
+  capture_pack: CapturePack | null;
+};
+
+/** This laptop, or null until its Device Key is installed. */
+export const getThisDevice = () => api<ThisDevice | null>("GET", "/api/device");
+
+export const installDeviceKey = (keyFile: string, code: string) =>
+  api<{ device_name: string }>("POST", "/api/device-key", { key_file: keyFile, code });
+
+export const loadCapturePack = (pack: Blob) =>
+  api<CapturePack>("PUT", "/api/capture-pack", new FileBody(pack));

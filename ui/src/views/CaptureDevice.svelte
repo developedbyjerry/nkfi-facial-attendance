@@ -1,0 +1,124 @@
+<!-- The Capture Device's own screen: its Device Key, then its Capture Pack. -->
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  import FileField from "../components/FileField.svelte";
+  import TextField from "../components/TextField.svelte";
+  import {
+    errorText,
+    getThisDevice,
+    installDeviceKey,
+    loadCapturePack,
+    type ThisDevice,
+  } from "../lib/api";
+  import { formatDateTime } from "../lib/dates";
+  import { toBase64 } from "../lib/devices";
+  import { say } from "../lib/notice.svelte";
+
+  let device = $state<ThisDevice | null>(null);
+  let loaded = $state(false);
+  let keyFile = $state<File | null>(null);
+  let code = $state("");
+  let packFile = $state<File | null>(null);
+  let busy = $state(false);
+
+  const refresh = () =>
+    getThisDevice()
+      .then((d) => {
+        device = d;
+        loaded = true;
+      })
+      .catch((error: unknown) => say(errorText(error), "error"));
+
+  onMount(refresh);
+
+  async function run(event: SubmitEvent, action: () => Promise<string>): Promise<void> {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    busy = true;
+    try {
+      say(await action());
+      form.reset();
+      keyFile = packFile = null;
+      await refresh();
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  const install = (event: SubmitEvent) =>
+    run(event, async () => {
+      if (!keyFile) throw new Error("Choose the Device Key File from the USB stick.");
+      const bytes = new Uint8Array(await keyFile.arrayBuffer());
+      const { device_name } = await installDeviceKey(toBase64(bytes), code);
+      code = "";
+      return `Device Key installed: this laptop is ${device_name}. Delete the key file from the USB stick, then load a Capture Pack.`;
+    });
+
+  const loadPack = (event: SubmitEvent) =>
+    run(event, async () => {
+      if (!packFile) throw new Error("Choose the Capture Pack file from the USB stick.");
+      const pack = await loadCapturePack(packFile);
+      return `Capture Pack ${pack.version} loaded.`;
+    });
+</script>
+
+{#if !loaded}
+  <p class="lede">Opening this laptop's records…</p>
+{:else if device === null}
+  <h1>Install the Device Key</h1>
+  <p class="lede">
+    The HOD registers this laptop on the Central PC, which saves a Device Key File and shows a Key
+    Code once. The key lets this laptop open its Capture Packs and sign its Class Sessions.
+  </p>
+  <form class="entry" onsubmit={install}>
+    <FileField id="key-file" label="Device Key File" accept=".nkfikey" bind:file={keyFile} />
+    <TextField
+      id="key-code"
+      label="Key Code"
+      placeholder="ABCD-2345"
+      autocapitalize="characters"
+      spellcheck={false}
+      bind:value={code}
+    />
+    <div class="actions">
+      <button type="submit" disabled={busy}>Install Device Key</button>
+    </div>
+  </form>
+{:else}
+  {@const pack = device.capture_pack}
+  <h1>{device.device_name}</h1>
+  <p class="lede">{device.lecturer.name}'s Capture Device.</p>
+
+  <h2>Capture Pack</h2>
+  {#if pack}
+    <p class="hint">
+      Pack {pack.version}, saved on the Central PC {formatDateTime(pack.built_at)}.
+      {pack.enrolled} of {pack.students} Students have enrolled faces.
+    </p>
+    <ul class="register">
+      {#each pack.courses as course (`${course.semester} ${course.code}`)}
+        <li>
+          <span class="line-name">
+            {course.code}
+            {course.title}<span class="line-detail">{course.semester}</span>
+          </span>
+          <span class="line-note">{course.students} Students</span>
+        </li>
+      {:else}
+        <li><span class="line-name">No Courses assigned to {device.lecturer.name}</span></li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="empty">No Capture Pack yet. Load the one the HOD saved for this laptop.</p>
+  {/if}
+
+  <form class="entry" onsubmit={loadPack}>
+    <h2>{pack ? "Load a newer Capture Pack" : "Load the Capture Pack"}</h2>
+    <p class="hint">A newer pack replaces the one loaded, with new Students and registrations.</p>
+    <FileField id="pack-file" label="Capture Pack file" accept=".nkfipack" bind:file={packFile} />
+    <div class="actions"><button type="submit" disabled={busy}>Load Capture Pack</button></div>
+  </form>
+{/if}

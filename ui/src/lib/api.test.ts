@@ -6,6 +6,7 @@ import {
   createSemester,
   enrollFace,
   hodToken,
+  loadCapturePack,
   logIn,
   logOut,
   lookAlikeOf,
@@ -102,5 +103,21 @@ describe("api", () => {
     expect((error as ApiError).message).toBe("This face looks like Ngozi Eze.");
     expect(lookAlikeOf(error)).toEqual(lookAlike);
     expect(lookAlikeOf(new Error("other"))).toBeNull();
+  });
+
+  it("sends a Capture Pack file as it is, not as JSON", async () => {
+    const fetchMock = respond(200, { version: 2 });
+    vi.stubGlobal("fetch", fetchMock);
+    const pack = new Blob([new Uint8Array([1, 2, 3])]);
+
+    await loadCapturePack(pack);
+
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/capture-pack");
+    expect(init.method).toBe("PUT");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe(
+      "application/octet-stream",
+    );
+    expect(init.body).toBe(pack);
   });
 });

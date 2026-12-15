@@ -50,7 +50,7 @@ nkfi-facial-attendance/
 │   │   ├── liveness.py            # (later, #10) head-turn Liveness Check
 │   │   └── models/                # ONNX files, git-ignored, fetched by scripts/fetch_models.py
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
-│   ├── devices/                   # (later, #8) Capture Device registration, Capture Pack
+│   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003)
 │   ├── class_sessions/            # (later, #9, #11) Class Session, Attendance Mark, Manual Mark
 │   ├── session_files/             # (later, #12) Session File export and handover
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
@@ -110,7 +110,7 @@ Dependency rules:
 | #5 ✅ | Central PC setup, HOD PIN | `machine/`, `access/`, `directory/` (Departments) |
 | #6 ✅ | Semester, Courses, Lecturers, Course Registrations, and the Student record they need | `db/migrate.py` + `migrations/`, `directory/`, `access/` (Lecturer PIN) |
 | #7 ✅ | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/yunet_sface.py`, `scripts/fetch_models.py`, `tests/real_model/` |
-| #8 | Capture Device registration, Capture Pack | `devices/` |
+| #8 ✅ | Capture Device registration, Capture Pack | `devices/`, `machine/` (Capture Device role), `directory/` and `enrollment/` (what a pack holds) |
 | #9 | Run a Class Session | `class_sessions/`, `face/matcher.py` |
 | #10 | Head-turn Liveness Check | `face/liveness.py` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py` |

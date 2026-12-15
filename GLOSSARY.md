@@ -129,8 +129,16 @@ A laptop (and later a phone), registered by the **HOD** with the **Central PC**,
 _Avoid_: Client, scanner, terminal
 
 **Capture Pack**:
-The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses**.
+The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended. Only that Capture Device can open it, and a newer one replaces the one loaded.
 _Avoid_: Roster file, sync pack, face pack
+
+**Device Key**:
+The secret a **Capture Device** receives when the **HOD** registers it. It opens that device's **Capture Packs** and signs its **Session Files**. Revoking the Capture Device makes the **Central PC** refuse its key from then on.
+_Avoid_: Password, token, licence
+
+**Key Code**:
+The 8-character code the **Central PC** shows once at registration, which the **Lecturer** types on the **Capture Device** to open the **Device Key** file carried there by USB.
+_Avoid_: PIN, password, activation code
 
 **Session File**:
 The file a **Capture Device** produces for one closed **Class Session**, which the **Central PC** imports. Importing it twice has no further effect.

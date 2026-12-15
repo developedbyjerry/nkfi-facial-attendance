@@ -180,6 +180,17 @@ def create_lecturer(db: Database, department: str, name: str, pin_hash: str) -> 
     return Lecturer(_new_id(cur), name)
 
 
+def own_lecturer(db: Database, department: str, lecturer_id: int) -> Lecturer:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT id, name FROM lecturers WHERE id = ? AND department = ?",
+            (lecturer_id, department),
+        ).fetchone()
+    if row is None:
+        raise NotFound
+    return Lecturer(row["id"], row["name"])
+
+
 def list_lecturers(db: Database, department: str) -> list[Lecturer]:
     with db.connect() as conn:
         rows = conn.execute(
@@ -281,6 +292,59 @@ def assign_lecturer(
             "UPDATE semester_courses SET lecturer_id = ? WHERE semester_id = ? AND course_id = ?",
             (lecturer_id, semester_id, course_id),
         )
+
+
+@dataclass(frozen=True)
+class TaughtCourse:
+    """A Course a Lecturer teaches in a Semester, with the Students registered on it."""
+
+    semester: Semester
+    course: Course
+    students: tuple[Student, ...]
+
+
+def courses_taught_by(
+    db: Database, department: str, lecturer_id: int, running_on_or_after: date
+) -> list[TaughtCourse]:
+    """The Lecturer's Courses in Semesters that haven't ended by `running_on_or_after`,
+    earliest Semester first. Registered Students may come from any Department (GNS)."""
+    with db.connect() as conn:
+        _check_own(
+            conn,
+            "SELECT 1 FROM lecturers WHERE id = ? AND department = ?",
+            lecturer_id,
+            department,
+        )
+        rows = conn.execute(
+            """
+            SELECT s.id AS semester_id, s.name AS semester_name, s.starts_on, s.ends_on, c.*
+              FROM semester_courses sc
+              JOIN semesters s ON s.id = sc.semester_id
+              JOIN courses c ON c.id = sc.course_id
+             WHERE sc.lecturer_id = ? AND s.department = ? AND s.ends_on >= ?
+             ORDER BY s.starts_on, c.code
+            """,
+            (lecturer_id, department, running_on_or_after.isoformat()),
+        ).fetchall()
+        taught = []
+        for r in rows:
+            students = conn.execute(
+                """
+                SELECT st.* FROM course_registrations cr
+                  JOIN students st ON st.id = cr.student_id
+                 WHERE cr.semester_id = ? AND cr.course_id = ?
+                 ORDER BY st.matric_number
+                """,
+                (r["semester_id"], r["id"]),
+            ).fetchall()
+            semester = Semester(
+                r["semester_id"],
+                r["semester_name"],
+                date.fromisoformat(r["starts_on"]),
+                date.fromisoformat(r["ends_on"]),
+            )
+            taught.append(TaughtCourse(semester, _course(r), tuple(map(_student, students))))
+    return taught
 
 
 # --- Students --------------------------------------------------------------------

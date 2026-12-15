@@ -11,7 +11,7 @@ exactly the case Department scoping would hide.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -194,6 +194,38 @@ def list_enrollments(db: Database, department: str) -> list[Enrollment]:
         )
         for student_id, group in by_student.items()
     ]
+
+
+@dataclass(frozen=True)
+class FaceData:
+    """What a Capture Device needs to recognise one Student."""
+
+    photo: bytes
+    vectors: tuple[tuple[str, bytes], ...]  # (model version, float32 bytes)
+
+
+def face_data(db: Database, student_ids: Iterable[int]) -> dict[int, FaceData]:
+    """Face data of the enrolled Students among `student_ids`. The caller has already
+    scoped the Students (Capture Packs: the Lecturer's Course Registrations)."""
+    wanted = sorted(set(student_ids))
+    marks = ",".join("?" * len(wanted))
+    with db.connect() as conn:
+        photos = conn.execute(
+            f"SELECT student_id, photo FROM face_enrollments WHERE student_id IN ({marks})",  # noqa: S608 - only ? marks
+            wanted,
+        ).fetchall()
+        vectors = conn.execute(
+            f"SELECT student_id, model_version, vector FROM face_vectors"  # noqa: S608 - only ? marks
+            f" WHERE student_id IN ({marks}) ORDER BY id",
+            wanted,
+        ).fetchall()
+    by_student: dict[int, list[tuple[str, bytes]]] = {}
+    for v in vectors:
+        by_student.setdefault(v["student_id"], []).append((v["model_version"], v["vector"]))
+    return {
+        p["student_id"]: FaceData(p["photo"], tuple(by_student.get(p["student_id"], ())))
+        for p in photos
+    }
 
 
 def photo(db: Database, department: str, student_id: int) -> bytes:
