@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import sqlite3
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from nkfi_attendance.db.database import Database
@@ -52,6 +54,52 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+@dataclass(frozen=True)
+class _PinTable:
+    """The SQL for one table of PIN holders, each with a failed-attempt count and lockout."""
+
+    select: str
+    reset: str
+    lock: str
+    count: str
+
+
+_HOD_PINS = _PinTable(
+    select="SELECT pin_hash, failed_attempts, locked_until FROM departments WHERE code = ?",
+    reset="UPDATE departments SET failed_attempts = 0, locked_until = NULL WHERE code = ?",
+    lock="UPDATE departments SET failed_attempts = 0, locked_until = ? WHERE code = ?",
+    count="UPDATE departments SET failed_attempts = ? WHERE code = ?",
+)
+
+_LECTURER_PINS = _PinTable(
+    select="SELECT pin_hash, failed_attempts, locked_until FROM lecturers WHERE id = ?",
+    reset="UPDATE lecturers SET failed_attempts = 0, locked_until = NULL WHERE id = ?",
+    lock="UPDATE lecturers SET failed_attempts = 0, locked_until = ? WHERE id = ?",
+    count="UPDATE lecturers SET failed_attempts = ? WHERE id = ?",
+)
+
+
+def _check_pin(
+    conn: sqlite3.Connection, table: _PinTable, key: str | int, pin: str, now: datetime
+) -> None:
+    row = conn.execute(table.select, (key,)).fetchone()
+    if row is None:
+        raise WrongPin
+    if row["locked_until"] and datetime.fromisoformat(row["locked_until"]) > now:
+        raise LockedOut
+    if verify_pin(pin, row["pin_hash"]):
+        conn.execute(table.reset, (key,))
+        return
+    failed = row["failed_attempts"] + 1
+    if failed >= MAX_FAILED_ATTEMPTS:
+        conn.execute(table.lock, ((now + LOCKOUT).isoformat(), key))
+    else:
+        conn.execute(table.count, (failed, key))
+    # Commit the count before raising: the connection's `with` would roll it back.
+    conn.commit()
+    raise WrongPin
+
+
 class Access:
     def __init__(self, db: Database, scrypt_cost: int = DEFAULT_SCRYPT_COST) -> None:
         self.db = db
@@ -72,31 +120,27 @@ class Access:
     def check_pin(self, department: str, pin: str, now: datetime) -> None:
         """Raise LockedOut or WrongPin unless `pin` is the department's HOD PIN."""
         with self.db.connect() as conn:
-            row = conn.execute(
-                "SELECT pin_hash, failed_attempts, locked_until FROM departments WHERE code = ?",
-                (department,),
-            ).fetchone()
-            if row["locked_until"] and datetime.fromisoformat(row["locked_until"]) > now:
-                raise LockedOut
-            if verify_pin(pin, row["pin_hash"]):
-                conn.execute(
-                    "UPDATE departments SET failed_attempts = 0, locked_until = NULL"
-                    " WHERE code = ?",
-                    (department,),
-                )
-                return
-            failed = row["failed_attempts"] + 1
-            if failed >= MAX_FAILED_ATTEMPTS:
-                conn.execute(
-                    "UPDATE departments SET failed_attempts = 0, locked_until = ? WHERE code = ?",
-                    ((now + LOCKOUT).isoformat(), department),
-                )
-            else:
-                conn.execute(
-                    "UPDATE departments SET failed_attempts = ? WHERE code = ?",
-                    (failed, department),
-                )
-        raise WrongPin
+            _check_pin(conn, _HOD_PINS, department, pin, now)
+
+    def check_lecturer_pin(self, lecturer_id: int, pin: str, now: datetime) -> None:
+        """Raise LockedOut or WrongPin unless `pin` is the Lecturer's PIN.
+
+        An unknown Lecturer gets WrongPin too, so guessing ids reveals nothing."""
+        with self.db.connect() as conn:
+            _check_pin(conn, _LECTURER_PINS, lecturer_id, pin, now)
+
+    def change_lecturer_pin(
+        self, lecturer_id: int, current_pin: str, new_pin: str, now: datetime
+    ) -> None:
+        self.check_lecturer_pin(lecturer_id, current_pin, now)
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE lecturers SET pin_hash = ? WHERE id = ?",
+                (hash_pin(new_pin, self.scrypt_cost), lecturer_id),
+            )
+
+    def hash_new_pin(self, pin: str) -> str:
+        return hash_pin(pin, self.scrypt_cost)
 
     def log_in(self, department: str, pin: str, now: datetime) -> str:
         self.check_pin(department, pin, now)

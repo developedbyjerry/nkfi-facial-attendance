@@ -41,11 +41,26 @@ async function api<T>(method: Method, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
+type ValidationError = { loc?: (string | number)[]; msg?: string };
+
+const FIELD_HELP: Record<string, string> = {
+  pin: "A PIN is exactly 4 digits. Check it and try again.",
+  new_pin: "A PIN is exactly 4 digits. Check it and try again.",
+  code: "A course code looks like COM 111: letters, then three digits.",
+  level: "Choose ND I or ND II.",
+};
+
 function errorMessage(data: unknown, status: number): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
-  // FastAPI's validation errors arrive as a list. Every form so far takes PINs.
-  if (Array.isArray(detail)) return "A PIN is exactly 4 digits. Check it and try again.";
+  // FastAPI's validation errors arrive as a list: explain the first one.
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as ValidationError;
+    const field = String(first.loc?.at(-1) ?? "");
+    if (field in FIELD_HELP) return FIELD_HELP[field];
+    if (first.msg?.startsWith("Value error, ")) return first.msg.slice("Value error, ".length);
+    return "Something in the form isn't valid. Check each box and try again.";
+  }
   return `The Central PC couldn't do that (error ${status}). Try again, and restart the app if it keeps happening.`;
 }
 
@@ -89,3 +104,71 @@ export async function logOut(): Promise<void> {
     hodToken.clear();
   }
 }
+
+// --- Directory (#6) ---------------------------------------------------------------
+
+export type Level = "ND I" | "ND II";
+export const LEVELS: Level[] = ["ND I", "ND II"];
+
+export type Semester = { id: number; name: string; starts_on: string; ends_on: string };
+export type Course = { id: number; department: string; code: string; title: string; level: Level };
+export type Lecturer = { id: number; name: string };
+export type Student = {
+  id: number;
+  matric_number: string;
+  name: string;
+  department: string;
+  level: Level;
+};
+export type SemesterCourse = Course & { lecturer: Lecturer | null; registered: number };
+export type Registration = Student & { registered_at: string };
+
+export const listSemesters = () => api<Semester[]>("GET", "/api/semesters");
+
+export const createSemester = (semester: Omit<Semester, "id">) =>
+  api<Semester>("POST", "/api/semesters", semester);
+
+export const listCourses = () => api<Course[]>("GET", "/api/courses");
+
+export const createCourse = (course: { code: string; title: string; level: Level }) =>
+  api<Course>("POST", "/api/courses", course);
+
+export const listLecturers = () => api<Lecturer[]>("GET", "/api/lecturers");
+
+export const createLecturer = (name: string, pin: string) =>
+  api<Lecturer>("POST", "/api/lecturers", { name, pin });
+
+export const lecturersOf = (department: string) =>
+  api<Lecturer[]>("GET", `${departmentPath(department)}/lecturers`);
+
+export const changeLecturerPin = (lecturerId: number, currentPin: string, newPin: string) =>
+  api<null>("POST", `/api/lecturers/${lecturerId}/pin/change`, {
+    current_pin: currentPin,
+    new_pin: newPin,
+  });
+
+export const listStudents = () => api<Student[]>("GET", "/api/students");
+
+export const createStudent = (student: { matric_number: string; name: string; level: Level }) =>
+  api<Student>("POST", "/api/students", student);
+
+const offeringPath = (semesterId: number, courseId: number) =>
+  `/api/semesters/${semesterId}/courses/${courseId}`;
+
+export const semesterCourses = (semesterId: number) =>
+  api<SemesterCourse[]>("GET", `/api/semesters/${semesterId}/courses`);
+
+export const assignLecturer = (semesterId: number, courseId: number, lecturerId: number) =>
+  api<null>("PUT", `${offeringPath(semesterId, courseId)}/lecturer`, { lecturer_id: lecturerId });
+
+export const listRegistrations = (semesterId: number, courseId: number) =>
+  api<Registration[]>("GET", `${offeringPath(semesterId, courseId)}/registrations`);
+
+export const prefillRegistrations = (semesterId: number, courseId: number) =>
+  api<{ added: number }>("POST", `${offeringPath(semesterId, courseId)}/registrations/prefill`);
+
+export const register = (semesterId: number, courseId: number, studentId: number) =>
+  api<null>("PUT", `${offeringPath(semesterId, courseId)}/registrations/${studentId}`);
+
+export const unregister = (semesterId: number, courseId: number, studentId: number) =>
+  api<null>("DELETE", `${offeringPath(semesterId, courseId)}/registrations/${studentId}`);

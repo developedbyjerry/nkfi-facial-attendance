@@ -107,3 +107,28 @@ def log_out(
 def me(code: str = Depends(current_department), db: Database = Depends(get_db)):
     d = directory.get_department(db, code)
     return {"department": {"code": d.code, "name": d.name}}
+
+
+class LecturerPinChangeRequest(BaseModel):
+    current_pin: str
+    new_pin: Pin
+
+
+@router.post(
+    "/lecturers/{lecturer_id}/pin/change",
+    status_code=204,
+    dependencies=[Depends(require_central_pc)],
+)
+def change_lecturer_pin(
+    lecturer_id: int,
+    body: LecturerPinChangeRequest,
+    access: Access = Depends(get_access),
+    clock: Clock = Depends(get_clock),
+):
+    try:
+        access.change_lecturer_pin(lecturer_id, body.current_pin, body.new_pin, clock.now())
+    except LockedOut:
+        raise HTTPException(429, TOO_MANY) from None
+    except WrongPin:
+        raise HTTPException(401, "That Lecturer PIN is wrong") from None
+    return Response(status_code=204)
