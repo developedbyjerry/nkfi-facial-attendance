@@ -1,7 +1,7 @@
 """The Face Engine boundary: the only place the app touches face models (ADR-0002).
 
 Everything else in the app sees faces only as FaceObservations. The real
-YuNet + SFace adapter arrives with Face Enrollment; tests inject a fake.
+adapter is face/yunet_sface.py; tests inject a fake.
 """
 
 from __future__ import annotations
@@ -14,6 +14,10 @@ from typing import Protocol
 class FaceObservation:
     found: bool
     model_version: str
+    # The face's box in frame pixels: x, y, width, height.
+    box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    # The detector's confidence, 0 to 1.
+    score: float = 0.0
     # YuNet's 5 landmarks as (x, y): right eye, left eye, nose tip, right and left mouth corners.
     landmarks: tuple[tuple[float, float], ...] = ()
     # Head yaw in degrees, negative = turned to the Student's right. Drives the Liveness Check.
@@ -34,7 +38,7 @@ class FaceEngine(Protocol):
 
 
 class NoFaceEngine:
-    """Placeholder until the YuNet + SFace adapter lands: never finds a face."""
+    """Stands in when the face models haven't been downloaded: never finds a face."""
 
     model_version = "none"
 

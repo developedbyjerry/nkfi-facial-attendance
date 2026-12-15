@@ -328,6 +328,31 @@ def list_students(db: Database, department: str) -> list[Student]:
     return [_student(r) for r in rows]
 
 
+def get_student(db: Database, student_id: int) -> Student:
+    """Any Department's Student, for naming them; scoping is the caller's job."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM students WHERE id = ?", (student_id,)).fetchone()
+    if row is None:
+        raise NotFound
+    return _student(row)
+
+
+def own_student(db: Database, department: str, student_id: int) -> Student:
+    """One of the Department's own Students. General Studies has none."""
+    student = get_student(db, student_id)
+    if student.department != department:
+        raise NotFound
+    return student
+
+
+def visible_student(db: Database, department: str, student_id: int) -> Student:
+    """A Student the Department's HOD can see: their own, or anyone for General Studies."""
+    student = get_student(db, student_id)
+    if not sees_every_department(department) and student.department != department:
+        raise NotFound
+    return student
+
+
 def _check_registrable(conn: sqlite3.Connection, department: str, student_id: int) -> None:
     if sees_every_department(department):
         if conn.execute("SELECT 1 FROM students WHERE id = ?", (student_id,)).fetchone() is None:

@@ -14,6 +14,8 @@ from nkfi_attendance.clock import Clock, SystemClock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import get_face_engine
 from nkfi_attendance.directory.routes import router as directory_router
+from nkfi_attendance.enrollment.routes import router as enrollment_router
+from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
 from nkfi_attendance.machine.routes import router as machine_router
 
@@ -35,12 +37,14 @@ def create_app(
     face_engine: FaceEngine | None = None,
     scrypt_cost: int = DEFAULT_SCRYPT_COST,
     durable_writes: bool = True,
+    enrollment_rules: EnrollmentRules | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
     app.state.clock = clock or SystemClock()
     app.state.face_engine = face_engine or NoFaceEngine()
     app.state.scrypt_cost = scrypt_cost
+    app.state.enrollment_rules = enrollment_rules or EnrollmentRules()
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):
@@ -49,6 +53,7 @@ def create_app(
     app.include_router(machine_router)
     app.include_router(directory_router)
     app.include_router(access_router)
+    app.include_router(enrollment_router)
 
     # Registered last, so every /api route above takes precedence.
     if (UI_DIR / "index.html").is_file():

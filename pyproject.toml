@@ -7,6 +7,10 @@ license = "MIT"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    # The Face Engine (ADR-0002): YuNet + SFace through onnxruntime, frames decoded by Pillow.
+    "numpy>=2.0",
+    "onnxruntime>=1.18",
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
@@ -57,9 +61,10 @@ ignore = ["B008"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]  # asserts and test PINs are expected in tests
 "nkfi_attendance/__main__.py" = ["T20"]
+"scripts/**" = ["T20"]  # developer scripts report progress on the console
 
 [tool.pyright]
-include = ["nkfi_attendance", "tests"]
+include = ["nkfi_attendance", "tests", "scripts"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 venvPath = "."

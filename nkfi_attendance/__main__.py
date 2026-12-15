@@ -13,8 +13,18 @@ from pathlib import Path
 import uvicorn
 
 from nkfi_attendance.app import create_app
+from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
+from nkfi_attendance.face.yunet_sface import YuNetSFace, models_present
 
 HOST = "127.0.0.1"  # localhost only: nothing on the network can reach the app
+
+
+def face_engine() -> FaceEngine:
+    if models_present():
+        return YuNetSFace()
+    print("Face models are missing, so Face Enrollment can't find faces.")
+    print("Developers: run  python scripts/fetch_models.py")
+    return NoFaceEngine()
 
 
 def main() -> None:
@@ -26,7 +36,7 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 
-    app = create_app(data_dir=args.data_dir.resolve())
+    app = create_app(data_dir=args.data_dir.resolve(), face_engine=face_engine())
     url = f"http://{HOST}:{args.port}/"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
