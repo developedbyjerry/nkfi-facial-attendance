@@ -1,23 +1,30 @@
 /*
-  The paper attendance register: ruled lines, a red margin rule, and
-  one box per character, as on printed school forms. Fonts are the ones
-  every Windows PC already has, because the app runs offline.
+  The Nigeria-Korea Friendship Institute's attendance register.
+  Identity: the crest's navy shield, and the two flags it carries side by
+  side, drawn as one friendship band under the masthead. Page structure:
+  the paper register, with ruled lines, a margin rule, and one box per
+  character as on printed school forms. Fonts are the ones every Windows
+  PC already has, because the app runs offline.
 */
 
 :root {
-  --paper: #f2f4f1;
-  --sheet: #fbfcfa;
-  --ink: #17211b;
-  --muted: #5a675f;
-  --rule: #c9d3cc;
-  --green: #0b6e4f;
-  --green-deep: #085a40;
-  --green-wash: #e3efe9;
-  --margin: #b8322a;
-  --margin-wash: #f8e7e5;
+  --paper: #f3f4f7;
+  --sheet: #fcfcfd;
+  --ink: #161a2e;
+  --muted: #565c70;
+  --rule: #cfd3de;
+  --navy: #2b2a7a; /* the crest's shield and NKFI's website */
+  --navy-deep: #1f1e5c;
+  --green: #00794a; /* Nigerian flag green, deepened for white text */
+  --green-deep: #00603b;
+  --green-wash: #e2f1ea;
+  --margin: #c8283a; /* taegeuk red */
+  --margin-wash: #fae6e8;
+  --blue: #0047a0; /* taegeuk blue */
 
   --display: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
   --body: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --hangul: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 
   --line: 3.25rem; /* height of one register line */
   font-family: var(--body);
@@ -43,12 +50,29 @@ body {
 /* ---- Masthead ---------------------------------------------------- */
 
 .masthead {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 1.5rem;
-  padding: 1.25rem clamp(1.25rem, 5vw, 4rem);
-  background: var(--green);
+  padding: 1.25rem clamp(1.25rem, 5vw, 4rem) 1.6rem;
+  background: var(--navy);
   color: #fff;
+}
+
+/*
+  The friendship band: Nigeria's green-white-green meets Korea's taegeuk
+  red over blue, as the two flags sit side by side on the NKFI crest.
+*/
+.masthead::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 8px;
+  background:
+    linear-gradient(90deg, var(--green) 0 33.33%, #fff 33.33% 66.66%, var(--green) 66.66%) left / 50% 100% no-repeat,
+    linear-gradient(180deg, var(--margin) 0 50%, var(--blue) 50%) right / 50% 100% no-repeat;
 }
 
 .wordmark {
@@ -70,10 +94,16 @@ body {
   font-weight: 300;
 }
 
+.wordmark-ko {
+  font-family: var(--hangul);
+  font-size: 0.95rem;
+  color: #c9c8ec;
+}
+
 .machine-role {
   margin: 0;
   font-size: 0.9rem;
-  color: #cfe5da;
+  color: #c9c8ec;
 }
 
 .hod-nav {
@@ -88,7 +118,7 @@ body {
 }
 
 .hod-nav button.quiet:hover {
-  background: var(--green-deep);
+  background: var(--navy-deep);
 }
 
 /* ---- The page: a sheet with a margin rule ------------------------ */
@@ -102,6 +132,7 @@ body {
 
 h1 {
   margin: 0 0 0.5rem;
+  color: var(--navy);
   font-family: var(--display);
   font-size: clamp(1.9rem, 3.5vw, 2.5rem);
   font-weight: 600;
