@@ -303,3 +303,66 @@ export const installDeviceKey = (keyFile: string, code: string) =>
 
 export const loadCapturePack = (pack: Blob) =>
   api<CapturePack>("PUT", "/api/capture-pack", new FileBody(pack));
+
+// --- Class Sessions (#9), on the Capture Device ---------------------------------------------
+
+export type OfferedCourse = {
+  semester: { id: number; name: string };
+  course: { id: number; code: string; title: string };
+  students: number;
+};
+
+export type MarkedStudent = { id: number; matric_number: string; name: string };
+
+export type AttendanceMark = {
+  student: MarkedStudent;
+  /** null until the Student is marked; closing marks the rest Absent. */
+  status: "present" | "absent" | null;
+  marked_at: string | null;
+};
+
+export type ClassSession = {
+  id: number;
+  semester: { id: number; name: string };
+  course: { id: number; code: string; title: string };
+  lecturer: Lecturer;
+  opened_at: string;
+  closed_at: string | null;
+  present: number;
+  expected: number;
+  marks: AttendanceMark[];
+};
+
+export type ScanResult =
+  "no_face" | "several_faces" | "not_recognised" | "marked" | "already_marked";
+
+export type Scan = {
+  result: ScanResult;
+  student: MarkedStudent | null;
+  present: number;
+  expected: number;
+};
+
+/** The Courses this laptop's Lecturer can open a Class Session for today. */
+export const offeredCourses = () => api<OfferedCourse[]>("GET", "/api/device/courses");
+
+export const openClassSession = (semesterId: number, courseId: number, pin: string) =>
+  api<ClassSession>("POST", "/api/class-sessions", {
+    semester_id: semesterId,
+    course_id: courseId,
+    pin,
+  });
+
+/** The Class Session left open on this laptop, say before a restart, or null. */
+export const getOpenClassSession = () =>
+  api<ClassSession | null>("GET", "/api/class-sessions/open");
+
+export const getClassSession = (sessionId: number) =>
+  api<ClassSession>("GET", `/api/class-sessions/${sessionId}`);
+
+/** One camera frame, as a JPEG, for the laptop to look for an expected Student in. */
+export const scanFrame = (sessionId: number, frame: Blob) =>
+  api<Scan>("POST", `/api/class-sessions/${sessionId}/frames`, new FileBody(frame));
+
+export const closeClassSession = (sessionId: number) =>
+  api<ClassSession>("POST", `/api/class-sessions/${sessionId}/close`);

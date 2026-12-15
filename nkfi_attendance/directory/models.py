@@ -21,7 +21,7 @@ CourseCode = Annotated[
 MatricNumber = Annotated[
     str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=3, max_length=40)
 ]
-"""A Matric Number such as ND/CS/24/004. Stored in capitals."""
+"""A Matric Number such as NKFI/ND/2025/Auto/001. Stored in capitals."""
 
 
 class SemesterRequest(BaseModel):

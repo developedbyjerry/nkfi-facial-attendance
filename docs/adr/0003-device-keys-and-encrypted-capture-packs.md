@@ -16,3 +16,5 @@ The Central PC keeps each Device Key unencrypted in its database, like the rest 
 ## Consequences
 
 Losing the Key Code before installation means revoking the laptop and registering it again. A laptop whose Windows account is reset loses access to its Device Key and must be registered again. Packs are built per device, not per Lecturer, so a Lecturer with two laptops gets two packs.
+
+The Capture Pack also carries the Lecturer PIN's salted scrypt hash (#9), inside the encryption, so the laptop can check the Lecturer PIN offline when a Class Session opens. The laptop counts wrong PINs itself and locks out as the Central PC does. A Lecturer PIN changed on the Central PC reaches the laptop with its next Capture Pack. While the laptop runs, the opened pack is kept in memory only, never written to disk unencrypted. Class Sessions store Students by id alone, so no names sit in the clear.

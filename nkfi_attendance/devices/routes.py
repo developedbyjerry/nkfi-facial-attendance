@@ -5,10 +5,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import (
     current_department,
+    get_access,
     get_clock,
     get_db,
     get_key_store,
@@ -102,9 +104,15 @@ def revoke_device(device_id: int, department: HodDepartment, db: Db, clock: Cloc
 
 
 @router.post("/capture-devices/{device_id}/capture-packs", status_code=201)
-def build_pack(device_id: int, department: HodDepartment, db: Db, clock: ClockDep):
+def build_pack(
+    device_id: int,
+    department: HodDepartment,
+    db: Db,
+    clock: ClockDep,
+    access: Annotated[Access, Depends(get_access)],
+):
     try:
-        pack = service.build_pack(db, department, device_id, clock.now())
+        pack = service.build_pack(db, access, department, device_id, clock.now())
     except directory.NotFound:
         raise HTTPException(404, NOT_YOURS) from None
     except service.Revoked as error:

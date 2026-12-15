@@ -5,11 +5,14 @@
   import Masthead from "./components/Masthead.svelte";
   import Notice from "./components/Notice.svelte";
   import {
+    ApiError,
     errorText,
+    getOpenClassSession,
     getSetup,
     hodToken,
     logOut,
     whoAmI,
+    type ClassSession,
     type Course,
     type Department,
     type DepartmentRef,
@@ -21,6 +24,7 @@
   import { say } from "./lib/notice.svelte";
   import CaptureDevice from "./views/CaptureDevice.svelte";
   import CaptureDevices from "./views/CaptureDevices.svelte";
+  import ClassSessionView from "./views/ClassSession.svelte";
   import ChangePin from "./views/ChangePin.svelte";
   import Departments from "./views/Departments.svelte";
   import Courses from "./views/Courses.svelte";
@@ -38,7 +42,8 @@
   type Screen =
     | { name: "loading" }
     | { name: "setup" }
-    | { name: "capture-device" } // a Lecturer's laptop: its only screen until #9
+    | { name: "capture-device" } // a Lecturer's laptop: its key, pack and Courses
+    | { name: "class-session"; session: ClassSession }
     | { name: "departments" }
     | { name: "pin"; chosen: Department } // chosen, not logged in yet
     | { name: "lecturer-pin" }
@@ -67,7 +72,13 @@
       return;
     }
     if (role === "capture_device") {
-      screen = { name: "capture-device" };
+      // Carry on with a Class Session left open, say by a restart mid-lecture.
+      // A laptop without its Device Key or Capture Pack is refused (409): it has none open.
+      const session = await getOpenClassSession().catch((error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 409)) say(errorText(error), "error");
+        return null;
+      });
+      screen = session ? { name: "class-session", session } : { name: "capture-device" };
       return;
     }
     if (hodToken.get()) {
@@ -115,7 +126,9 @@
       }}
     />
   {:else if screen.name === "capture-device"}
-    <CaptureDevice />
+    <CaptureDevice onOpen={(session) => (screen = { name: "class-session", session })} />
+  {:else if screen.name === "class-session"}
+    <ClassSessionView session={screen.session} onDone={() => go({ name: "capture-device" })} />
   {:else if screen.name === "departments"}
     <Departments
       onChoose={(chosen) => go({ name: "pin", chosen })}

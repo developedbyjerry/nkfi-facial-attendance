@@ -1,0 +1,261 @@
+"""Class Sessions on a Capture Device: open, scan, close.
+
+A Lecturer opens a Class Session for one of their Courses running today, with their Lecturer
+PIN, checked against the hash in the loaded Capture Pack. The Students registered on the
+Course at that moment are the ones it expects. Each camera frame goes through the Face
+Engine and the matcher, and a confident match marks that Student Present, once. Closing marks
+every other expected Student Absent, and a closed Class Session never changes here again.
+
+Every mark is written as it happens, so an open Class Session survives a restart.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal
+
+from nkfi_attendance.access.service import Access
+from nkfi_attendance.db.database import Database
+from nkfi_attendance.devices.service import PackContents, PackCourseRun, PackStudent
+from nkfi_attendance.face.engine import FaceEngine
+from nkfi_attendance.face.matcher import MatchRules, confident_match
+
+
+class NotOffered(Exception):
+    """Not one of this Lecturer's Courses running today, as far as the Capture Pack knows."""
+
+
+class AlreadyOpen(Exception):
+    def __init__(self, course_code: str) -> None:
+        self.course_code = course_code
+
+
+class NotFound(Exception):
+    pass
+
+
+class Closed(Exception):
+    pass
+
+
+Status = Literal["present", "absent"]
+
+
+@dataclass(frozen=True)
+class ExpectedStudent:
+    """A Student the Class Session expects, with their Attendance Mark once they have one:
+    `status` is None until they are marked."""
+
+    id: int
+    matric_number: str
+    name: str
+    status: Status | None
+    marked_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ClassSession:
+    id: int
+    semester_id: int
+    semester_name: str
+    course_id: int
+    course_code: str
+    course_title: str
+    lecturer_id: int
+    lecturer_name: str
+    opened_at: datetime
+    closed_at: datetime | None
+    students: tuple[ExpectedStudent, ...]
+
+    @property
+    def expected(self) -> int:
+        return len(self.students)
+
+    @property
+    def present(self) -> int:
+        return sum(1 for s in self.students if s.status == "present")
+
+
+ScanResult = Literal["no_face", "several_faces", "not_recognised", "marked", "already_marked"]
+
+
+@dataclass(frozen=True)
+class Scan:
+    result: ScanResult
+    student: ExpectedStudent | None
+    session: ClassSession
+
+
+def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
+    """The Lecturer's Courses whose Semester is running today."""
+    today = _local_date(now)
+    return [c for c in pack.courses if c.starts_on <= today <= c.ends_on]
+
+
+def _local_date(now: datetime) -> date:
+    """Today on this laptop's own clock (Lokoja is UTC+1): just after midnight it is
+    already the next day there, though not yet in UTC."""
+    return now.astimezone().date()
+
+
+def open_class_session(
+    db: Database,
+    access: Access,
+    pack: PackContents,
+    semester_id: int,
+    course_id: int,
+    pin: str,
+    now: datetime,
+) -> ClassSession:
+    """Raise WrongPin or LockedOut for a bad Lecturer PIN, NotOffered for a Course this
+    Lecturer can't run today, AlreadyOpen while another Class Session is open."""
+    access.check_lecturer_pin_on_device(pack.lecturer_pin_hash, pin, now)
+    run = next(
+        (
+            c
+            for c in offered_courses(pack, now)
+            if (c.semester_id, c.course_id) == (semester_id, course_id)
+        ),
+        None,
+    )
+    if run is None:
+        raise NotOffered
+    with db.connect() as conn:
+        open_now = _open_row(conn)
+        if open_now is not None:
+            raise AlreadyOpen(open_now["course_code"])
+        session_id: int = conn.execute(
+            "INSERT INTO class_sessions (semester_id, semester_name, course_id, course_code,"
+            " course_title, lecturer_id, lecturer_name, opened_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            (
+                run.semester_id,
+                run.semester_name,
+                run.course_id,
+                run.code,
+                run.title,
+                pack.lecturer.id,
+                pack.lecturer.name,
+                now.isoformat(),
+            ),
+        ).fetchone()["id"]
+        conn.executemany(
+            "INSERT INTO expected_students (class_session_id, student_id) VALUES (?, ?)",
+            [(session_id, s) for s in run.student_ids],
+        )
+    return get_class_session(db, pack, session_id)
+
+
+def open_class_session_now(db: Database, pack: PackContents) -> ClassSession | None:
+    """The Class Session open on this Capture Device, if any."""
+    with db.connect() as conn:
+        row = _open_row(conn)
+    return None if row is None else get_class_session(db, pack, row["id"])
+
+
+def get_class_session(db: Database, pack: PackContents, session_id: int) -> ClassSession:
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM class_sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise NotFound
+        marks = conn.execute(
+            "SELECT e.student_id, m.status, m.marked_at FROM expected_students e"
+            " LEFT JOIN attendance_marks m USING (class_session_id, student_id)"
+            " WHERE e.class_session_id = ?",
+            (session_id,),
+        ).fetchall()
+    return ClassSession(
+        row["id"],
+        row["semester_id"],
+        row["semester_name"],
+        row["course_id"],
+        row["course_code"],
+        row["course_title"],
+        row["lecturer_id"],
+        row["lecturer_name"],
+        datetime.fromisoformat(row["opened_at"]),
+        datetime.fromisoformat(row["closed_at"]) if row["closed_at"] else None,
+        tuple(
+            sorted((_expected(m, pack.students.get(m["student_id"])) for m in marks), key=_order)
+        ),
+    )
+
+
+def scan(
+    db: Database,
+    pack: PackContents,
+    engine: FaceEngine,
+    rules: MatchRules,
+    session_id: int,
+    frame: bytes,
+    now: datetime,
+) -> Scan:
+    """Look for an expected Student in one camera frame, and mark them Present if found."""
+    session = get_class_session(db, pack, session_id)
+    if session.closed_at is not None:
+        raise Closed
+    face = engine.observe(frame)
+    if not face.found:
+        return Scan("no_face", None, session)
+    if face.faces > 1:
+        return Scan("several_faces", None, session)
+    candidates = {
+        s.id: [(v.model_version, v.vector) for v in student.vectors]
+        for s in session.students
+        if (student := pack.students.get(s.id))
+    }
+    match = confident_match(face, candidates, rules)
+    if match is None:
+        return Scan("not_recognised", None, session)
+    with db.connect() as conn:
+        added = conn.execute(
+            "INSERT OR IGNORE INTO attendance_marks"
+            " (class_session_id, student_id, status, marked_at) VALUES (?, ?, 'present', ?)",
+            (session_id, match.student_id, now.isoformat()),
+        ).rowcount
+    session = get_class_session(db, pack, session_id)
+    student = next(s for s in session.students if s.id == match.student_id)
+    return Scan("marked" if added else "already_marked", student, session)
+
+
+def close(db: Database, pack: PackContents, session_id: int, now: datetime) -> ClassSession:
+    """Mark every expected Student not yet marked Absent, and close the Class Session."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT closed_at FROM class_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound
+        if row["closed_at"] is not None:
+            raise Closed
+        conn.execute(
+            "INSERT INTO attendance_marks (class_session_id, student_id, status, marked_at)"
+            " SELECT class_session_id, student_id, 'absent', ? FROM expected_students"
+            " WHERE class_session_id = ? AND student_id NOT IN"
+            " (SELECT student_id FROM attendance_marks WHERE class_session_id = ?)",
+            (now.isoformat(), session_id, session_id),
+        )
+        conn.execute(
+            "UPDATE class_sessions SET closed_at = ? WHERE id = ?", (now.isoformat(), session_id)
+        )
+    return get_class_session(db, pack, session_id)
+
+
+def _open_row(conn: sqlite3.Connection) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM class_sessions WHERE closed_at IS NULL").fetchone()
+
+
+def _expected(row: sqlite3.Row, student: PackStudent | None) -> ExpectedStudent:
+    return ExpectedStudent(
+        row["student_id"],
+        student.matric_number if student else "",
+        student.name if student else "A Student no longer in the Capture Pack",
+        row["status"],
+        datetime.fromisoformat(row["marked_at"]) if row["marked_at"] else None,
+    )
+
+
+def _order(student: ExpectedStudent) -> tuple[str, int]:
+    return (student.matric_number, student.id)

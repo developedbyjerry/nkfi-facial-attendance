@@ -20,6 +20,17 @@ function centralPcAnswers(...answers: [number, unknown][]) {
   return fetchMock;
 }
 
+const PACK = {
+  version: 1,
+  built_at: "2027-01-11T08:00:00+00:00",
+  loaded_at: "2027-01-11T09:00:00+00:00",
+  courses: [
+    { code: "COM 111", title: "Intro to Computing", semester: "2026/2027 First", students: 3 },
+  ],
+  students: 3,
+  enrolled: 2,
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("CaptureDevice", () => {
@@ -29,7 +40,7 @@ describe("CaptureDevice", () => {
       [201, { device_name: "Dr Okafor's laptop" }],
       [200, OKAFORS_LAPTOP],
     );
-    render(CaptureDevice);
+    render(CaptureDevice, { onOpen: vi.fn() });
 
     const keyFile = new File(["NKFI"], "Dr Okafor's laptop - Device Key.nkfikey");
     await fireEvent.change(await screen.findByLabelText("Device Key File"), {
@@ -66,11 +77,52 @@ describe("CaptureDevice", () => {
         },
       },
     ]);
-    render(CaptureDevice);
+    render(CaptureDevice, { onOpen: vi.fn() });
 
     expect(await screen.findByText(/Pack 2, saved on the Central PC/)).toBeTruthy();
     expect(screen.getByText(/2 of 3 Students have enrolled faces/)).toBeTruthy();
     expect(screen.getByText("3 Students")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Load a newer Capture Pack" })).toBeTruthy();
+  });
+
+  it("opens a Class Session for one of the Lecturer's Courses with their Lecturer PIN", async () => {
+    const com111 = { id: 7, code: "COM 111", title: "Intro to Computing" };
+    const session = {
+      id: 1,
+      semester: { id: 3, name: "2026/2027 First" },
+      course: com111,
+      lecturer: { id: 1, name: "Dr Chinedu Okafor" },
+      opened_at: "2027-01-11T08:00:00+00:00",
+      closed_at: null,
+      present: 0,
+      expected: 3,
+      marks: [],
+    };
+    const fetchMock = centralPcAnswers(
+      [200, { ...OKAFORS_LAPTOP, capture_pack: PACK }],
+      [200, [{ semester: { id: 3, name: "2026/2027 First" }, course: com111, students: 3 }]],
+      [201, session],
+    );
+    const onOpen = vi.fn();
+    render(CaptureDevice, { onOpen });
+
+    await fireEvent.change(await screen.findByLabelText("Course"), { target: { value: "0" } });
+    await fireEvent.input(screen.getByLabelText("Your Lecturer PIN"), {
+      target: { value: "5170" },
+    });
+    await fireEvent.submit(screen.getByRole("button", { name: "Open Class Session" }));
+
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(session));
+    const [path, init] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/class-sessions");
+    expect(JSON.parse(init.body as string)).toEqual({ semester_id: 3, course_id: 7, pin: "5170" });
+  });
+
+  it("says when no Course of the Lecturer's runs today", async () => {
+    centralPcAnswers([200, { ...OKAFORS_LAPTOP, capture_pack: PACK }], [200, []]);
+    render(CaptureDevice, { onOpen: vi.fn() });
+
+    expect(await screen.findByText(/None of Dr Chinedu Okafor's Courses runs today/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Class Session" })).toBeNull();
   });
 });

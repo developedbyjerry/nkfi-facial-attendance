@@ -113,7 +113,7 @@
     <TextField
       id="student-matric"
       label="Matric Number"
-      placeholder="ND/CS/24/004"
+      placeholder="NKFI/ND/2025/Auto/001"
       bind:value={matricNumber}
     />
     <TextField id="student-name" label="Full name" bind:value={name} />

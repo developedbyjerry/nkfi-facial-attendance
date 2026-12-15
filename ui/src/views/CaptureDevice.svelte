@@ -1,21 +1,35 @@
-<!-- The Capture Device's own screen: its Device Key, then its Capture Pack. -->
+<!--
+  The Capture Device's own screen: its Device Key, then its Capture Pack, then opening a
+  Class Session for one of the Lecturer's Courses running today.
+-->
 <script lang="ts">
   import { onMount } from "svelte";
 
   import FileField from "../components/FileField.svelte";
+  import PinField from "../components/PinField.svelte";
+  import SelectField from "../components/SelectField.svelte";
   import TextField from "../components/TextField.svelte";
   import {
     errorText,
     getThisDevice,
     installDeviceKey,
     loadCapturePack,
+    offeredCourses,
+    openClassSession,
+    type ClassSession,
+    type OfferedCourse,
     type ThisDevice,
   } from "../lib/api";
   import { formatDateTime } from "../lib/dates";
   import { toBase64 } from "../lib/devices";
   import { say } from "../lib/notice.svelte";
 
+  let { onOpen }: { onOpen: (session: ClassSession) => void } = $props();
+
   let device = $state<ThisDevice | null>(null);
+  let offered = $state<OfferedCourse[]>([]);
+  let chosen = $state<number | undefined>();
+  let pin = $state("");
   let loaded = $state(false);
   let keyFile = $state<File | null>(null);
   let code = $state("");
@@ -24,11 +38,31 @@
 
   const refresh = () =>
     getThisDevice()
-      .then((d) => {
+      .then(async (d) => {
         device = d;
         loaded = true;
+        // On its own: the laptop's details still show if its pack can't be opened.
+        offered = d?.capture_pack ? await offeredCourses() : [];
+        chosen = offered.length === 1 ? 0 : undefined;
       })
       .catch((error: unknown) => say(errorText(error), "error"));
+
+  async function open(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const course = chosen === undefined ? undefined : offered[chosen];
+    if (!course) return;
+    busy = true;
+    try {
+      const session = await openClassSession(course.semester.id, course.course.id, pin);
+      say("");
+      onOpen(session);
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      pin = "";
+      busy = false;
+    }
+  }
 
   onMount(refresh);
 
@@ -92,7 +126,35 @@
   <h1>{device.device_name}</h1>
   <p class="lede">{device.lecturer.name}'s Capture Device.</p>
 
-  <h2>Capture Pack</h2>
+  {#if pack}
+    <form class="open-session" onsubmit={open} autocomplete="off">
+      <h2>Open a Class Session</h2>
+      {#if offered.length === 0}
+        <p class="empty">
+          None of {device.lecturer.name}'s Courses runs today. A Course is offered from its
+          Semester's first day to its last.
+        </p>
+      {:else}
+        <p class="hint">Students then step up to the camera one at a time.</p>
+        <SelectField
+          id="session-course"
+          label="Course"
+          placeholder="Choose the Course"
+          options={offered.map((o, i) => ({
+            value: i,
+            label: `${o.course.code} ${o.course.title}, ${o.semester.name} (${o.students} Students)`,
+          }))}
+          bind:value={chosen}
+        />
+        <PinField id="session-pin" label="Your Lecturer PIN" bind:value={pin} />
+        <div class="actions">
+          <button type="submit" disabled={busy || chosen === undefined}>Open Class Session</button>
+        </div>
+      {/if}
+    </form>
+  {/if}
+
+  <h2 class="pack-heading">Capture Pack</h2>
   {#if pack}
     <p class="hint">
       Pack {pack.version}, saved on the Central PC {formatDateTime(pack.built_at)}.
@@ -122,3 +184,21 @@
     <div class="actions"><button type="submit" disabled={busy}>Load Capture Pack</button></div>
   </form>
 {/if}
+
+<style>
+  /* Stacked like the PIN screens: the Course, then the boxed PIN beneath it. */
+  .open-session {
+    display: grid;
+    gap: 1rem;
+    max-width: 36rem;
+    margin: 2rem 0 0;
+  }
+
+  .open-session .actions {
+    margin-top: 0.5rem;
+  }
+
+  .pack-heading {
+    margin-top: 2.5rem;
+  }
+</style>

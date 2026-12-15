@@ -33,7 +33,7 @@ The **HOD** moving **Students** from ND I to ND II at the start of an academic y
 _Avoid_: Level-up, migration
 
 **Matric Number**:
-The unique identifier the institution gives a **Student**, e.g. ND/CS/24/004.
+The unique identifier the institution gives a **Student**: the institution, programme, year of entry, Department and a serial number, e.g. NKFI/ND/2025/Auto/001.
 _Avoid_: Student ID, reg number
 
 **Lecturer**:
@@ -83,7 +83,7 @@ An enrolled **Student**, from any **Department**, whose face matches a new **Fac
 _Avoid_: Duplicate (a duplicate is the same record twice), match
 
 **Class Session**:
-One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes.
+One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes. It expects the **Students** registered on the Course when it opens; closing marks every one not marked Present Absent, and a closed Class Session can't be reopened on the **Capture Device**.
 _Avoid_: Lecture, class, period, session (alone)
 
 **Void Class Session**:
@@ -133,7 +133,7 @@ The **Central PC**'s list of each **Department**'s **Capture Devices**: who each
 _Avoid_: Device list, whitelist
 
 **Capture Pack**:
-The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended. Only that Capture Device can open it, and a newer one replaces the one loaded.
+The encrypted bundle a **Central PC** prepares for one **Lecturer**'s **Capture Device**, holding the **Course Registrations** and face data for that Lecturer's **Courses** in **Semesters** not yet ended, and the hash of the Lecturer's **Lecturer PIN**. Only that Capture Device can open it, and a newer one replaces the one loaded.
 _Avoid_: Roster file, sync pack, face pack
 
 **Device Key**:
