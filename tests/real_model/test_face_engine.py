@@ -11,8 +11,9 @@ import time
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageFilter
 
+from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.vectors import similarity
 from nkfi_attendance.face.yunet_sface import SAME_PERSON_SIMILARITY, YuNetSFace, models_present
 
@@ -105,3 +106,34 @@ def test_one_frame_takes_well_under_a_second(engine, people):
     started = time.perf_counter()
     engine.observe(frame)
     assert time.perf_counter() - started < 1.0
+
+
+def test_two_people_in_one_frame_are_counted(engine, people):
+    a, b = (Image.open(io.BytesIO(shots[0])).convert("RGB") for shots in people.values())
+    b = b.resize((round(b.width * a.height / b.height), a.height))
+    pair = Image.new("RGB", (a.width + b.width, a.height))
+    pair.paste(a, (0, 0))
+    pair.paste(b, (a.width, 0))
+
+    assert engine.observe(jpeg(pair)).faces == 2
+    assert engine.observe(jpeg(a)).faces == 1
+
+
+def test_a_blurred_photo_fails_the_sharpness_rule_and_a_sharp_one_passes(engine, people):
+    rules = EnrollmentRules()
+    for shots in people.values():
+        image = Image.open(io.BytesIO(shots[0])).convert("RGB").resize((640, 800))
+        sharp = engine.observe(jpeg(image))
+        blurred = engine.observe(jpeg(image.filter(ImageFilter.GaussianBlur(8))))
+        assert blurred.found  # the detector still finds a blurred face...
+        assert sharp.sharpness >= rules.min_sharpness
+        assert blurred.sharpness < rules.min_sharpness  # ...so sharpness must catch it
+
+
+def test_three_snapshots_take_well_under_the_ten_second_enrollment_budget(engine, people):
+    shots = max(people.values(), key=len)[:3]
+    engine.observe(shots[0])  # warm up
+    started = time.perf_counter()
+    for shot in shots:
+        engine.observe(shot)
+    assert time.perf_counter() - started < 3.0

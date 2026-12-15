@@ -130,7 +130,7 @@
   .guide {
     position: absolute;
     inset: 12% 31%;
-    border: 2px dashed rgb(255 255 255 / 0.7);
+    border: 2px dashed color-mix(in srgb, var(--sheet) 70%, transparent);
     border-radius: 50%;
     pointer-events: none;
   }

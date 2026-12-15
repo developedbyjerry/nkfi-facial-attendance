@@ -79,7 +79,7 @@ The picture kept with a **Student**'s **Face Enrollment**, so a person can compa
 _Avoid_: Profile picture, avatar
 
 **Look-alike**:
-An enrolled **Student** whose face matches a new **Face Enrollment** closely enough that they might be the same person. Enrollment stops until the **HOD** confirms they are different people.
+An enrolled **Student**, from any **Department**, whose face matches a new **Face Enrollment** closely enough that they might be the same person. Enrollment stops, showing both faces, until the **HOD** confirms they are different people; that confirmation is recorded.
 _Avoid_: Duplicate (a duplicate is the same record twice), match
 
 **Class Session**:

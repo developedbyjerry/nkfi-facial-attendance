@@ -21,7 +21,7 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 - `service.py` holds domain logic and SQL and raises domain exceptions (`WrongPin`, `UnknownDepartment`). `routes.py` turns them into HTTP status codes with a fix-it message: `raise HTTPException(409, "…") from None`.
 - Domain values are frozen dataclasses. Pydantic models appear only in `routes.py`/`models.py`, at the HTTP edge.
 - SQL is plain `sqlite3` with `?` parameters, inside the owning module's `service.py`. Each connection is a `with db.connect()` transaction. Schema changes go in a new numbered file in `db/migrations/`, and a migration that has shipped is never edited: Central PCs upgrade in place.
-- Records outside the HOD's Department answer 404, as if they don't exist. General Studies is the one exception: it sees and registers every Department's Students.
+- Records outside the HOD's Department answer 404, as if they don't exist. Two exceptions: General Studies sees and registers every Department's Students, and a Look-alike warning names and shows an enrolled Student from any Department.
 - Time comes from the injected `Clock` (`clock.now()`), so tests can move it. Times are stored as ISO-8601 UTC strings.
 - Anything slow or environmental is injected through `create_app(...)` or a `deps.py` dependency, never global: the clock, the Face Engine, the scrypt cost, durable writes.
 - Secrets: salted scrypt hashes, `hmac.compare_digest`, `secrets.token_urlsafe`. Store only a hash of a login token.

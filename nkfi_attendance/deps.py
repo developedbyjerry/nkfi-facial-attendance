@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
+from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.machine import service as machine
 
@@ -20,6 +21,10 @@ def get_clock(request: Request) -> Clock:
 
 def get_face_engine(request: Request) -> FaceEngine:
     return request.app.state.face_engine
+
+
+def get_enrollment_rules(request: Request) -> EnrollmentRules:
+    return request.app.state.enrollment_rules
 
 
 def get_db(request: Request) -> Database:

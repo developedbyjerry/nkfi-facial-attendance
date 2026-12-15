@@ -23,6 +23,8 @@ MODEL_VERSION = "yunet-2023mar+sface-2021dec"
 
 # OpenCV's published cosine threshold for SFace: at or above it, two vectors are one person.
 SAME_PERSON_SIMILARITY = 0.363
+# Overlap above which two detections are the same face (as OpenCV's FaceDetectorYN).
+NMS_OVERLAP = 0.3
 
 DETECTOR_SIZE = 640
 MIN_SCORE = 0.9
@@ -62,25 +64,26 @@ class YuNetSFace:
             image = ImageOps.exif_transpose(Image.open(io.BytesIO(frame))).convert("RGB")
         except (UnidentifiedImageError, OSError, ValueError):
             return FaceObservation.no_face(self.model_version)
-        face = self._detect(image)
-        if face is None:
+        detections = self._detect(image)
+        if not detections:
             return FaceObservation.no_face(self.model_version)
-        box, landmarks, score = face
-        vector = self._embed(image, landmarks)
+        box, landmarks, score = max(detections, key=lambda d: d[0][2] * d[0][3])
+        aligned = _align(image, landmarks)
+        vector = self._embed(aligned)
         return FaceObservation(
             found=True,
             model_version=self.model_version,
             box=box,
             score=score,
+            faces=len(detections),
+            sharpness=_sharpness(aligned),
             landmarks=tuple((float(x), float(y)) for x, y in landmarks),
             yaw=_yaw(landmarks),
             vector=tuple(float(v) for v in vector),
         )
 
-    def _detect(
-        self, image: Image.Image
-    ) -> tuple[tuple[float, float, float, float], np.ndarray, float] | None:
-        """The largest face YuNet is confident about, in the image's own pixels."""
+    def _detect(self, image: Image.Image) -> list[Detection]:
+        """Every face YuNet is confident about, in the image's own pixels."""
         scale = DETECTOR_SIZE / max(image.size)
         resized = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
@@ -97,7 +100,7 @@ class YuNetSFace:
                 strict=True,
             )
         }
-        best: tuple[float, np.ndarray, np.ndarray, float] | None = None
+        candidates: list[Detection] = []
         for stride in STRIDES:
             cols = DETECTOR_SIZE // stride
             cls = np.clip(outputs[f"cls_{stride}"][0, :, 0], 0, 1)
@@ -108,30 +111,62 @@ class YuNetSFace:
                 dx, dy, dw, dh = outputs[f"bbox_{stride}"][0, i]
                 w, h = math.exp(dw) * stride, math.exp(dh) * stride
                 cx, cy = (col + dx) * stride, (row + dy) * stride
-                box = np.array([cx - w / 2, cy - h / 2, w, h])
                 kps = outputs[f"kps_{stride}"][0, i].reshape(5, 2)
-                landmarks = (kps + np.array([col, row])) * stride
-                if best is None or w * h > best[0]:
-                    best = (w * h, box, landmarks, float(scores[i]))
-        if best is None:
-            return None
-        _, box, landmarks, score = best
-        x, y, w, h = (float(v) / scale for v in box)
-        return (x, y, w, h), landmarks / scale, score
+                candidates.append(
+                    (
+                        ((cx - w / 2) / scale, (cy - h / 2) / scale, w / scale, h / scale),
+                        (kps + np.array([col, row])) * stride / scale,
+                        float(scores[i]),
+                    )
+                )
+        return _suppress_overlaps(candidates)
 
-    def _embed(self, image: Image.Image, landmarks: np.ndarray) -> np.ndarray:
-        """Align the face to SFace's 112 x 112 template, then take its 128-number vector."""
-        to_template = _similarity_transform(landmarks, SFACE_LANDMARKS)
-        back = np.linalg.inv(np.vstack([to_template, [0.0, 0.0, 1.0]]))[:2]
-        aligned = image.transform(
-            (112, 112),
-            Image.Transform.AFFINE,
-            tuple(float(v) for v in back.flatten()),
-            resample=Image.Resampling.BILINEAR,
-        )
+    def _embed(self, aligned: Image.Image) -> np.ndarray:
+        """SFace's 128-number vector for an aligned face, scaled to length 1."""
         blob = np.asarray(aligned, dtype=np.float32).transpose(2, 0, 1)[np.newaxis]  # RGB
         vector = np.asarray(self._sface.run(None, {"data": np.ascontiguousarray(blob)})[0])[0]
         return vector / (np.linalg.norm(vector) or 1.0)
+
+
+Box = tuple[float, float, float, float]
+Detection = tuple[Box, np.ndarray, float]  # box, 5 landmarks, score
+
+
+def _suppress_overlaps(candidates: list[Detection]) -> list[Detection]:
+    """One detection per face: the most confident of each overlapping group."""
+    kept: list[Detection] = []
+    for candidate in sorted(candidates, key=lambda d: d[2], reverse=True):
+        if all(_overlap(candidate[0], k[0]) <= NMS_OVERLAP for k in kept):
+            kept.append(candidate)
+    return kept
+
+
+def _overlap(a: Box, b: Box) -> float:
+    """Intersection over union of two boxes."""
+    w = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    union = a[2] * a[3] + b[2] * b[3] - w * h
+    return w * h / union if union else 0.0
+
+
+def _align(image: Image.Image, landmarks: np.ndarray) -> Image.Image:
+    """The face warped onto SFace's 112 x 112 template, as OpenCV's alignCrop does."""
+    to_template = _similarity_transform(landmarks, SFACE_LANDMARKS)
+    back = np.linalg.inv(np.vstack([to_template, [0.0, 0.0, 1.0]]))[:2]
+    return image.transform(
+        (112, 112),
+        Image.Transform.AFFINE,
+        tuple(float(v) for v in back.flatten()),
+        resample=Image.Resampling.BILINEAR,
+    )
+
+
+def _sharpness(aligned: Image.Image) -> float:
+    """Variance of the aligned face's Laplacian. Measured on 640-pixel portraits: about 700
+    to 1,800 when sharp, about 45 to 50 after a 4-pixel blur, about 10 after an 8-pixel blur."""
+    g = np.asarray(aligned.convert("L"), dtype=np.float32)
+    laplacian = g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4 * g[1:-1, 1:-1]
+    return float(laplacian.var())
 
 
 def _similarity_transform(src: np.ndarray, dst: np.ndarray) -> np.ndarray:

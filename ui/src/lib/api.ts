@@ -30,7 +30,8 @@ export class ApiError extends Error {
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
-async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+/** One request with the HOD's login; a refusal becomes an ApiError. */
+async function request(method: Method, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = hodToken.get();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -39,12 +40,17 @@ async function api<T>(method: Method, path: string, body?: unknown): Promise<T> 
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data: unknown = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null);
     const detail = (data as { detail?: unknown } | null)?.detail ?? null;
     throw new ApiError(errorMessage(data, res.status), res.status, detail);
   }
-  return data as T;
+  return res;
+}
+
+async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const res = await request(method, path, body);
+  return (res.status === 204 ? null : await res.json().catch(() => null)) as T;
 }
 
 type ValidationError = { loc?: (string | number)[]; msg?: string };
@@ -196,6 +202,8 @@ export type FaceEnrollment = {
   snapshots: number;
   model_versions: string[];
   enrolled_at: string;
+  enrolled_by: string; // the Department whose HOD enrolled them
+  confirmed_different_from: number[]; // Look-alikes the HOD confirmed are other people
 };
 
 /** An enrolled Student whose face is too like the one being enrolled. */
@@ -233,16 +241,3 @@ export const addFaceSnapshots = (
   studentId: number,
   body: { snapshots: string[]; different_from: number[] },
 ) => api<FaceEnrollment>("POST", `/api/students/${studentId}/face-snapshots`, body);
-
-/** The enrollment photo as an object URL for an <img>; revoke it when the image goes. */
-export async function facePhotoUrl(studentId: number): Promise<string> {
-  const token = hodToken.get();
-  const res = await fetch(`/api/students/${studentId}/face-photo`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    const data: unknown = await res.json().catch(() => null);
-    throw new ApiError(errorMessage(data, res.status), res.status);
-  }
-  return URL.createObjectURL(await res.blob());
-}

@@ -12,12 +12,21 @@ from tests.conftest import hod_of, login
 from tests.fakes import FakeFaceEngine
 
 
-def face(*vector: float, width: float = 200, yaw: float = 0.0, version: str = "fake-1"):
+def face(
+    *vector: float,
+    width: float = 200,
+    yaw: float = 0.0,
+    faces: int = 1,
+    sharpness: float = 500.0,
+    version: str = "fake-1",
+):
     return FaceObservation(
         found=True,
         model_version=version,
         box=(100.0, 80.0, width, width * 1.2),
         score=0.95,
+        faces=faces,
+        sharpness=sharpness,
         yaw=yaw,
         vector=vector,
     )
@@ -72,6 +81,8 @@ def test_hod_enrolls_a_student_with_three_snapshots(central_pc, hod, ngozi, ngoz
         "snapshots": 3,
         "model_versions": ["fake-1"],
         "enrolled_at": "2027-01-11T08:00:00+00:00",
+        "enrolled_by": "CS",
+        "confirmed_different_from": [],
     }
 
 
@@ -123,6 +134,8 @@ def test_a_snapshot_with_no_usable_face_is_rejected_with_a_clear_message(
         (None, "No face found"),
         (face(1.0, 0.0, width=40), "too small"),
         (face(1.0, 0.0, yaw=35), "look straight at the camera"),
+        (face(1.0, 0.0, faces=2), "Only the Student"),
+        (face(1.0, 0.0, sharpness=12), "blurred"),
     ],
 )
 def test_checking_a_snapshot_says_what_to_fix(central_pc, hod, face_engine, observation, problem):
@@ -170,6 +183,22 @@ def test_a_new_enrollment_like_an_enrolled_student_stops_with_a_warning(
         central_pc, hod, twin, frames("nkechi-1", "nkechi-2", "nkechi-3"), different_from=[ngozi]
     )
     assert r.status_code == 201, r.text
+    assert enrollments(central_pc, hod)[twin]["confirmed_different_from"] == [ngozi]
+
+
+def test_naming_a_student_who_is_not_a_look_alike_records_nothing(
+    central_pc, hod, face_engine, ngozi, ngozi_frames
+):
+    enroll(central_pc, hod, ngozi, ngozi_frames)
+    other = add_student(central_pc, hod, "ND/CS/24/006", "Tunde Ade")
+    for n in (1, 2, 3):
+        face_engine.script(f"tunde-{n}", face(0.0, 0.0, 0.0, 1.0))
+
+    tunde = frames("tunde-1", "tunde-2", "tunde-3")
+    r = enroll(central_pc, hod, other, tunde, different_from=[ngozi])
+
+    assert r.status_code == 201, r.text
+    assert enrollments(central_pc, hod)[other]["confirmed_different_from"] == []
 
 
 def test_each_snapshot_is_compared_on_its_own_not_averaged(

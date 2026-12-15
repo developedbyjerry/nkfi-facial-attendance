@@ -171,7 +171,7 @@
     <h2 id="camera-title">Snapshots</h2>
     <p class="hint">
       Seat the Student facing the camera in good light, with their face inside the oval. Take each
-      snapshot with a slightly different tilt of the head.
+      snapshot with the head tilted a little differently, still facing the camera.
     </p>
     <Camera
       onSnapshot={(snapshot) => void take(snapshot)}

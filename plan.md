@@ -25,7 +25,7 @@ nkfi-facial-attendance/
 │   ├── adr/                       # architecture decision records
 │   └── agents/                    # issue tracker, triage labels, domain docs
 ├── intent/intent.md
-├── scripts/                       # (later)
+├── scripts/                       # developer scripts; the app never downloads anything
 │   ├── fetch_models.py            # download YuNet + SFace ONNX into face/models/, check sha256
 │   └── build_release.py           # (later, #18) self-contained Windows zip
 │
@@ -106,7 +106,7 @@ Dependency rules:
 
 | Ticket | Builds | Folders |
 | --- | --- | --- |
-| #4 | Face model timing and accuracy test | `scripts/fetch_models.py`, `face/yunet_sface.py`, `tests/real_model/` |
+| #4 | Face model timing and accuracy test | more `tests/real_model/` (Liveness Check frames, matching 50 Students), run on the Core i3 |
 | #5 ✅ | Central PC setup, HOD PIN | `machine/`, `access/`, `directory/` (Departments) |
 | #6 ✅ | Semester, Courses, Lecturers, Course Registrations, and the Student record they need | `db/migrate.py` + `migrations/`, `directory/`, `access/` (Lecturer PIN) |
 | #7 ✅ | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/yunet_sface.py`, `scripts/fetch_models.py`, `tests/real_model/` |
