@@ -33,7 +33,7 @@ The **HOD** moving **Students** from ND I to ND II at the start of an academic y
 _Avoid_: Level-up, migration
 
 **Matric Number**:
-The unique identifier the institution gives a **Student**, e.g. ND/CS/24/004.
+The unique identifier the institution gives a **Student**: the institution, programme, year of entry, Department and a serial number, e.g. NKFI/ND/2025/Auto/001.
 _Avoid_: Student ID, reg number
 
 **Lecturer**:
