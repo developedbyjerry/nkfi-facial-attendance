@@ -67,8 +67,20 @@ A **Student** given a **Course Registration** for a **Course** outside their own
 _Avoid_: Repeater, spillover
 
 **Face Enrollment**:
-The capture and storage of a **Student**'s face, with their recorded consent, on the **Central PC** so they can be recognised later.
+The capture and storage of a **Student**'s face, with their recorded consent, on the **Central PC** so they can be recognised later. The **HOD** first checks the Student's school ID card against their **Matric Number**, then takes at least three **Snapshots**.
 _Avoid_: Registration, onboarding
+
+**Snapshot**:
+One camera picture of a **Student**'s face taken for **Face Enrollment**. Each must show one usable face; each becomes its own face vector, and the first is kept as the **Enrollment Photo**.
+_Avoid_: Scan (a scan is a recognition attempt in a **Class Session**), capture
+
+**Enrollment Photo**:
+The picture kept with a **Student**'s **Face Enrollment**, so a person can compare faces: a **Lecturer** confirming an uncertain match, or an **HOD** checking a **Look-alike**.
+_Avoid_: Profile picture, avatar
+
+**Look-alike**:
+An enrolled **Student** whose face matches a new **Face Enrollment** closely enough that they might be the same person. Enrollment stops until the **HOD** confirms they are different people.
+_Avoid_: Duplicate (a duplicate is the same record twice), match
 
 **Class Session**:
 One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes.

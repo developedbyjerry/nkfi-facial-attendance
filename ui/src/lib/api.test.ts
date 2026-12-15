@@ -4,9 +4,11 @@ import {
   ApiError,
   createCourse,
   createSemester,
+  enrollFace,
   hodToken,
   logIn,
   logOut,
+  lookAlikeOf,
   setInitialPin,
 } from "./api";
 
@@ -73,5 +75,32 @@ describe("api", () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer t-123");
     expect(hodToken.get()).toBeNull();
+  });
+
+  it("keeps the look-alike Student when Face Enrollment stops on one", async () => {
+    const lookAlike = {
+      id: 7,
+      name: "Ngozi Eze",
+      matric_number: "ND/CS/24/001",
+      department: "CS",
+      photo: "bmdvemk=",
+    };
+    vi.stubGlobal(
+      "fetch",
+      respond(409, {
+        detail: { message: "This face looks like Ngozi Eze.", look_alike: lookAlike },
+      }),
+    );
+
+    const error = await enrollFace(8, {
+      id_card_checked: true,
+      consent_given: true,
+      snapshots: ["a", "b", "c"],
+      different_from: [],
+    }).catch((e: unknown) => e);
+
+    expect((error as ApiError).message).toBe("This face looks like Ngozi Eze.");
+    expect(lookAlikeOf(error)).toEqual(lookAlike);
+    expect(lookAlikeOf(new Error("other"))).toBeNull();
   });
 });

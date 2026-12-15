@@ -11,7 +11,7 @@
     { id: "semesters", name: "Semesters", note: "Dates, Lecturers and registrations" },
     { id: "courses", name: "Courses", note: "Course codes and Levels" },
     { id: "lecturers", name: "Lecturers", note: "Profiles and Lecturer PINs" },
-    { id: "students", name: "Students", note: "Names, Matric Numbers and Levels" },
+    { id: "students", name: "Students", note: "Matric Numbers and Face Enrollment" },
   ];
 </script>
 
@@ -31,7 +31,9 @@
 <h2 class="coming">Coming next</h2>
 <ul class="register upcoming" aria-label="Coming next">
   <li>
-    <span class="line-name">Face Enrollment</span><span class="line-note">Next update</span>
+    <span class="line-name">Capture Devices and Class Sessions</span><span class="line-note">
+      Next update
+    </span>
   </li>
   <li>
     <span class="line-name">Attendance and Exam Eligibility</span><span class="line-note">
