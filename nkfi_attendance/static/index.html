@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NKFI Attendance</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>NKFI Attendance</h1>
+        <p id="subtitle" class="muted">Central PC</p>
+      </div>
+      <nav id="hodNav" hidden>
+        <button type="button" class="ghost" id="changePinBtn">Change PIN</button>
+        <button type="button" class="ghost" id="logoutBtn">Log out</button>
+      </nav>
+    </header>
+
+    <main>
+      <p id="message" class="message" role="status" hidden></p>
+
+      <!-- First-run setup -->
+      <section id="setupView" class="card" hidden>
+        <h2>Set up this machine</h2>
+        <p>
+          This is the first time the app has run here. The Central PC holds the
+          master attendance record for every Department.
+        </p>
+        <button type="button" id="setupBtn">Set up as the Central PC</button>
+      </section>
+
+      <!-- Department picker -->
+      <section id="departmentsView" hidden>
+        <h2>Choose your Department</h2>
+        <ul id="departmentList" class="department-list"></ul>
+      </section>
+
+      <!-- Set initial HOD PIN or log in -->
+      <section id="pinView" class="card narrow" hidden>
+        <h2 id="pinTitle"></h2>
+        <p id="pinHelp" class="muted"></p>
+        <form id="pinForm" autocomplete="off">
+          <label for="pinInput">HOD PIN</label>
+          <input id="pinInput" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          <div id="confirmRow">
+            <label for="pinConfirm">Type the PIN again</label>
+            <input id="pinConfirm" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" />
+          </div>
+          <div class="actions">
+            <button type="button" class="ghost" id="pinBack">Back</button>
+            <button type="submit" id="pinSubmit"></button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Logged-in HOD shell -->
+      <section id="homeView" hidden>
+        <h2 id="homeTitle"></h2>
+        <div class="card">
+          <p>You're logged in as the HOD for this Department.</p>
+          <p class="muted">
+            Semester setup, Students and Face Enrollment will appear here as
+            they're built.
+          </p>
+        </div>
+      </section>
+
+      <!-- Change HOD PIN -->
+      <section id="changePinView" class="card narrow" hidden>
+        <h2>Change HOD PIN</h2>
+        <form id="changePinForm" autocomplete="off">
+          <label for="currentPin">Current PIN</label>
+          <input id="currentPin" type="password" inputmode="numeric" maxlength="4" required />
+          <label for="newPin">New PIN (4 digits)</label>
+          <input id="newPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          <label for="newPinConfirm">Type the new PIN again</label>
+          <input id="newPinConfirm" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required />
+          <div class="actions">
+            <button type="button" class="ghost" id="changePinCancel">Cancel</button>
+            <button type="submit">Change PIN</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,42 @@
+"""The Face Engine boundary: the only place the app touches face models (ADR-0002).
+
+Everything else in the app sees faces only as FaceObservations. The real
+YuNet + SFace adapter arrives with Face Enrollment; tests inject a fake.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class FaceObservation:
+    found: bool
+    model_version: str
+    # YuNet's 5 landmarks as (x, y): right eye, left eye, nose tip, right and left mouth corners.
+    landmarks: tuple[tuple[float, float], ...] = ()
+    # Head yaw in degrees, negative = turned to the Student's right. Drives the Liveness Check.
+    yaw: float = 0.0
+    vector: tuple[float, ...] = field(default=(), repr=False)
+
+    @classmethod
+    def no_face(cls, model_version: str) -> FaceObservation:
+        return cls(found=False, model_version=model_version)
+
+
+class FaceEngine(Protocol):
+    model_version: str
+
+    def observe(self, frame: bytes) -> FaceObservation:
+        """Find the most prominent face in one camera frame."""
+        ...
+
+
+class NoFaceEngine:
+    """Placeholder until the YuNet + SFace adapter lands: never finds a face."""
+
+    model_version = "none"
+
+    def observe(self, frame: bytes) -> FaceObservation:
+        return FaceObservation.no_face(self.model_version)
