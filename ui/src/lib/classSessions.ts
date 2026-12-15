@@ -47,6 +47,8 @@ export function scanNotice(scan: Scan): ScanNotice | null {
         text: "Not recognised for this Course. Look straight at the camera, or see the Lecturer.",
         tone: "problem",
       };
+    case "needs_confirmation":
+      return { text: "Please wait: the Lecturer is checking who you are.", tone: "info" };
     case "no_face":
       return null;
   }

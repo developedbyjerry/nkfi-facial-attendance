@@ -110,8 +110,12 @@ _Avoid_: Offline session, backup sheet
 A **Student**'s status, Present or Absent, in one **Class Session**. Each **Student** with a **Course Registration** for the **Course** gets exactly one per session.
 _Avoid_: Log, scan, entry
 
+**Uncertain match**:
+A face the camera can't be sure of: **borderline**, close to one **Student**'s **Enrollment Photo** but not close enough to mark alone, or **ambiguous**, too close to call between two Students. The **Lecturer** compares the face with the photos and confirms which Student it is, or none; nobody is marked until they do. A face close to nobody expected is **not recognised** for this Course and never marked.
+_Avoid_: Low-confidence match, partial match
+
 **Manual Mark**:
-A Present **Attendance Mark** that a **Lecturer** sets by hand, with a reason, when recognition fails. It is always shown as manual in reports.
+A Present **Attendance Mark** that a **Lecturer** sets by hand, with a reason and their **Lecturer PIN**, when recognition fails. It is always shown as manual in reports.
 _Avoid_: Override, manual entry
 
 **Correction**:

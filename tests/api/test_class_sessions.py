@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nkfi_attendance.face.liveness import LivenessRules
+from nkfi_attendance.face.matcher import MatchRules
 from tests.api.conftest import NGOZI, OKAFORS_PIN, face
 from tests.api.test_devices import (
     NEXT_SEMESTER,
@@ -195,6 +196,7 @@ def test_a_confident_match_marks_the_student_present_with_their_name(
         "present": 1,
         "expected": 3,
         "liveness": None,
+        "candidates": [],
     }
     marks = capture_device.get(f"/api/class-sessions/{session['id']}").json()["marks"]
     assert [(m["student"]["name"], m["status"], m["marked_at"]) for m in marks] == [
@@ -444,6 +446,267 @@ def test_two_class_sessions_of_one_course_on_one_day_are_separate(capture_device
     first = capture_device.get(f"/api/class-sessions/{first['id']}").json()
     assert first["closed_at"] == "2027-01-11T08:00:00+00:00"
     assert first["present"] == 1
+
+
+# --- Uncertain matches (#11) ---------------------------------------------------------------
+
+
+@pytest.fixture
+def uncertain(face_engine) -> None:
+    """Faces the matcher can't be sure of: Ngozi badly lit, only borderline like her photo,
+    and Ngozi's look-alike, too close to call between Ngozi and Ibrahim."""
+    for who, vector in (("dim-ngozi", (0.33, 0.0, 0.944, 0.0)), ("look-alike", (0.72, 0.69, 0, 0))):
+        face_engine.script(f"{who}-at-camera", face(*vector))
+        face_engine.script(f"{who}-turned", face(*vector, yaw=35))
+
+
+def confirm(device: TestClient, session: dict, student_id: int):
+    return device.post(
+        f"/api/class-sessions/{session['id']}/confirmation", json={"student_id": student_id}
+    )
+
+
+def mark_of(device: TestClient, session: dict, student_id: int) -> dict:
+    marks = device.get(f"/api/class-sessions/{session['id']}").json()["marks"]
+    return next(m for m in marks if m["student"]["id"] == student_id)
+
+
+def test_a_borderline_match_shows_the_enrolled_photo_and_waits_for_the_lecturer(
+    capture_device, lecture, uncertain
+):
+    session = opened(capture_device, lecture)
+
+    scanned = turn_and_scan(capture_device, session, "dim-ngozi")
+
+    assert scanned["result"] == "needs_confirmation"
+    assert (scanned["student"], scanned["present"]) == (None, 0)
+    assert scanned["candidates"] == [
+        {
+            "id": lecture["ngozi"],
+            "matric_number": "ND/CS/24/001",
+            "name": "Ngozi Eze",
+            "photo": (
+                f"/api/class-sessions/{session['id']}/students/{lecture['ngozi']}/enrollment-photo"
+            ),
+        }
+    ]
+    photo = capture_device.get(scanned["candidates"][0]["photo"])
+    assert (photo.status_code, photo.content) == (200, b"ngozi-1")
+    assert mark_of(capture_device, session, lecture["ngozi"])["status"] is None
+
+
+def test_the_lecturer_confirms_a_borderline_match_and_the_student_is_marked_present(
+    capture_device, lecture, uncertain, clock
+):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "dim-ngozi")
+    clock.advance(minutes=1)
+
+    r = confirm(capture_device, session, lecture["ngozi"])
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["result"], r.json()["student"]["name"], r.json()["present"]) == (
+        "marked",
+        "Ngozi Eze",
+        1,
+    )
+    mark = mark_of(capture_device, session, lecture["ngozi"])
+    assert (mark["status"], mark["marked_at"], mark["method"], mark["reason"]) == (
+        "present",
+        "2027-01-11T08:01:00+00:00",
+        "confirmed",
+        None,
+    )
+
+
+def test_two_students_too_close_to_call_are_both_shown_and_the_lecturer_chooses(
+    capture_device, lecture, uncertain
+):
+    session = opened(capture_device, lecture)
+
+    scanned = turn_and_scan(capture_device, session, "look-alike")
+
+    assert scanned["result"] == "needs_confirmation"
+    assert [c["name"] for c in scanned["candidates"]] == ["Ngozi Eze", "Ibrahim Sani"]
+    assert confirm(capture_device, session, lecture["ibrahim"]).json()["result"] == "marked"
+    assert mark_of(capture_device, session, lecture["ibrahim"])["status"] == "present"
+    assert mark_of(capture_device, session, lecture["ngozi"])["status"] is None
+
+
+def test_a_match_waiting_for_the_lecturer_is_still_asked_after_a_restart(
+    tmp_path, clock, face_engine, capture_device, lecture, uncertain
+):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "look-alike")
+
+    with machine(tmp_path / "capture-device", clock, face_engine) as restarted:
+        waiting = restarted.get(f"/api/class-sessions/{session['id']}").json()["uncertain_match"]
+
+    assert [c["name"] for c in waiting] == ["Ngozi Eze", "Ibrahim Sani"]
+    assert waiting[0]["photo"].endswith(f"/students/{lecture['ngozi']}/enrollment-photo")
+
+
+def test_a_runner_up_too_unlike_the_face_leaves_a_borderline_match_for_one_student(
+    capture_device, lecture, face_engine
+):
+    """Ngozi borderline, Ibrahim close behind but under the borderline floor: one to ask."""
+    for frame, yaw in (("at-camera", 0.0), ("turned", 35.0)):
+        face_engine.script(f"dim-pair-{frame}", face(0.33, 0.29, 0.9, 0.0, yaw=yaw))
+    session = opened(capture_device, lecture)
+
+    scanned = turn_and_scan(capture_device, session, "dim-pair")
+
+    assert scanned["result"] == "needs_confirmation"
+    assert [c["name"] for c in scanned["candidates"]] == ["Ngozi Eze"]
+    assert (
+        capture_device.get(f"/api/class-sessions/{session['id']}").json()["uncertain_match"]
+        == scanned["candidates"]
+    )
+
+
+def test_rejecting_an_uncertain_match_leaves_every_student_unmarked(
+    capture_device, lecture, uncertain
+):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "look-alike")
+
+    r = capture_device.delete(f"/api/class-sessions/{session['id']}/confirmation")
+
+    assert r.status_code == 204, r.text
+    assert capture_device.get(f"/api/class-sessions/{session['id']}").json()["present"] == 0
+    r = confirm(capture_device, session, lecture["ngozi"])
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "No match is waiting to be confirmed. Ask the Student to look at the camera again"
+    )
+
+
+def test_only_a_student_shown_for_the_match_can_be_confirmed(capture_device, lecture, uncertain):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "dim-ngozi")
+
+    r = confirm(capture_device, session, lecture["kemi"])
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Kemi Ajayi wasn't one of the Students shown for that face. Choose one shown, or say"
+        " none of them"
+    )
+    assert capture_device.get(f"/api/class-sessions/{session['id']}").json()["present"] == 0
+
+
+def test_a_confident_match_is_marked_without_asking(capture_device, lecture, uncertain):
+    session = opened(capture_device, lecture)
+
+    scanned = turn_and_scan(capture_device, session, "ngozi")
+
+    assert (scanned["result"], scanned["candidates"]) == ("marked", [])
+    assert mark_of(capture_device, session, lecture["ngozi"])["method"] == "matched"
+
+
+def test_the_match_thresholds_are_settings_of_the_capture_device(
+    tmp_path, clock, face_engine, capture_device, lecture, uncertain
+):
+    rules = MatchRules(confident_similarity=0.999, borderline_similarity=0.35)
+    with machine(tmp_path / "capture-device", clock, face_engine, match_rules=rules) as strict:
+        session = opened(strict, lecture)
+
+        assert turn_and_scan(strict, session, "ngozi")["result"] == "needs_confirmation"
+        assert turn_and_scan(strict, session, "dim-ngozi")["result"] == "not_recognised"
+
+
+def test_an_enrollment_photo_is_only_for_a_student_the_class_session_expects(
+    capture_device, lecture
+):
+    session = opened(capture_device, lecture)
+    path = f"/api/class-sessions/{session['id']}/students"
+
+    assert capture_device.get(f"{path}/{lecture['kemi']}/enrollment-photo").status_code == 404
+    assert capture_device.get(f"{path}/9999/enrollment-photo").status_code == 404
+
+
+# --- Manual Marks (#11) ---------------------------------------------------------------------
+
+
+def mark_by_hand(device: TestClient, session: dict, student_id: int, **kw):
+    body = {"student_id": student_id, "reason": "Camera failed in the dim hall", "pin": OKAFORS_PIN}
+    return device.post(f"/api/class-sessions/{session['id']}/manual-marks", json=body | kw)
+
+
+def test_the_lecturer_marks_a_present_student_by_hand_with_a_reason(capture_device, lecture, clock):
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=5)
+
+    r = mark_by_hand(capture_device, session, lecture["kemi"], reason="  Not enrolled yet  ")
+
+    assert r.status_code == 201, r.text
+    assert r.json()["present"] == 1
+    mark = mark_of(capture_device, session, lecture["kemi"])
+    assert (mark["status"], mark["marked_at"], mark["method"], mark["reason"]) == (
+        "present",
+        "2027-01-11T08:05:00+00:00",
+        "manual",
+        "Not enrolled yet",
+    )
+
+
+def test_a_manual_mark_stays_manual_after_closing(capture_device, lecture):
+    session = opened(capture_device, lecture)
+    mark_by_hand(capture_device, session, lecture["kemi"])
+
+    closed = capture_device.post(f"/api/class-sessions/{session['id']}/close").json()
+
+    kemi = next(m for m in closed["marks"] if m["student"]["id"] == lecture["kemi"])
+    ngozi = next(m for m in closed["marks"] if m["student"]["id"] == lecture["ngozi"])
+    assert (kemi["status"], kemi["method"]) == ("present", "manual")
+    assert (ngozi["status"], ngozi["method"], ngozi["reason"]) == ("absent", None, None)
+
+
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_a_manual_mark_needs_a_reason(capture_device, lecture, reason):
+    session = opened(capture_device, lecture)
+
+    r = mark_by_hand(capture_device, session, lecture["kemi"], reason=reason)
+
+    assert r.status_code == 422
+    assert mark_of(capture_device, session, lecture["kemi"])["status"] is None
+
+
+def test_a_manual_mark_needs_the_lecturers_pin(capture_device, lecture):
+    session = opened(capture_device, lecture)
+
+    r = mark_by_hand(capture_device, session, lecture["kemi"], pin="0000")
+
+    assert r.status_code == 401
+    assert mark_of(capture_device, session, lecture["kemi"])["status"] is None
+
+
+def test_a_student_already_present_is_not_marked_again_by_hand(capture_device, lecture):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "ngozi")
+
+    r = mark_by_hand(capture_device, session, lecture["ngozi"])
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Ngozi Eze is already marked Present"
+    assert mark_of(capture_device, session, lecture["ngozi"])["method"] == "matched"
+
+
+def test_only_a_student_the_class_session_expects_is_marked_by_hand(capture_device, lecture):
+    session = opened(capture_device, lecture)
+
+    assert mark_by_hand(capture_device, session, 9999).status_code == 404
+
+
+def test_a_closed_class_session_takes_no_manual_marks_or_confirmations(
+    capture_device, lecture, uncertain
+):
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "dim-ngozi")
+    capture_device.post(f"/api/class-sessions/{session['id']}/close")
+
+    assert mark_by_hand(capture_device, session, lecture["kemi"]).status_code == 409
+    assert confirm(capture_device, session, lecture["ngozi"]).status_code == 409
 
 
 # --- Closing ------------------------------------------------------------------------------

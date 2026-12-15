@@ -1,19 +1,28 @@
 <!--
   A running Class Session: the camera scans continuously, with no button to press, and each
-  Student recognised is marked Present. Closing marks everyone else Absent, for good.
+  Student recognised is marked Present. An uncertain match pauses scanning until the Lecturer
+  says who it is; a Student the camera can't recognise gets a Manual Mark. Closing marks
+  everyone else Absent, for good.
 -->
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
 
   import Camera from "../components/Camera.svelte";
+  import MatchConfirmation from "../components/MatchConfirmation.svelte";
+  import PinField from "../components/PinField.svelte";
   import ScanPrompt from "../components/ScanPrompt.svelte";
   import {
     ApiError,
     closeClassSession,
+    confirmMatch,
     errorText,
     getClassSession,
+    rejectMatch,
     scanFrame,
+    setManualMark,
+    type Candidate,
     type ClassSession,
+    type MarkedStudent,
   } from "../lib/api";
   import { countText, scanNotice, students, type ScanNotice } from "../lib/classSessions";
   import { formatDateTime, formatTime } from "../lib/dates";
@@ -33,6 +42,15 @@
   let latest = $state<ScanNotice | null>(null);
   let confirming = $state(false);
   let busy = $state(false);
+  // An uncertain match waiting for the Lecturer: scanning pauses until they choose.
+  // svelte-ignore state_referenced_locally
+  let uncertain = $state<Candidate[] | null>(
+    start.uncertain_match.length ? start.uncertain_match : null,
+  );
+  // The Student being given a Manual Mark, with the reason and PIN typed for it.
+  let marking = $state<MarkedStudent | null>(null);
+  let reason = $state("");
+  let pin = $state("");
   let running = true;
   let looping = false; // a scanning loop is going: never start a second
 
@@ -54,6 +72,10 @@
 
   async function scanUntilStopped(): Promise<void> {
     while (running && session.closed_at === null) {
+      if (uncertain) {
+        await pause(BETWEEN_FRAMES_MS);
+        continue;
+      }
       let livenessUnderway = false;
       const frame = await camera?.frame();
       if (frame && running) {
@@ -66,6 +88,7 @@
           session.present = scan.present;
           session.expected = scan.expected;
           latest = scanNotice(scan) ?? latest;
+          if (scan.result === "needs_confirmation") uncertain = scan.candidates;
           livenessUnderway = scan.result === "checking_liveness";
         } catch (error) {
           say(errorText(error), "error");
@@ -79,6 +102,59 @@
 
   onMount(() => void scanContinuously());
   onDestroy(() => (running = false));
+
+  async function choose(student: Candidate): Promise<void> {
+    busy = true;
+    try {
+      const scan = await confirmMatch(session.id, student.id);
+      session = await getClassSession(session.id);
+      latest = scanNotice(scan) ?? latest;
+      uncertain = null;
+    } catch (error) {
+      say(errorText(error), "error");
+      // Nothing to confirm any more (or closed): carry on scanning.
+      if (error instanceof ApiError && error.status === 409) uncertain = null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function none(): Promise<void> {
+    busy = true;
+    try {
+      await rejectMatch(session.id);
+      uncertain = null;
+      latest = {
+        text: "Not marked. Look at the camera again, or see the Lecturer.",
+        tone: "problem",
+      };
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  function startManualMark(student: MarkedStudent): void {
+    marking = student;
+    reason = "";
+    pin = "";
+  }
+
+  async function saveManualMark(event: SubmitEvent, student: MarkedStudent): Promise<void> {
+    event.preventDefault();
+    busy = true;
+    try {
+      session = await setManualMark(session.id, student.id, reason, pin);
+      marking = null;
+      say(`${student.name} is marked Present by hand.`);
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      pin = "";
+      busy = false;
+    }
+  }
 
   async function close(): Promise<void> {
     busy = true;
@@ -129,6 +205,9 @@
         notice={latest}
         waiting={`Waiting for the ${session.present > 0 ? "next" : "first"} Student.`}
       />
+      {#if uncertain}
+        <MatchConfirmation candidates={uncertain} {busy} onChoose={choose} onNone={none} />
+      {/if}
     </div>
   </div>
 {/if}
@@ -136,19 +215,62 @@
 <h2>Register</h2>
 <ul class="register">
   {#each session.marks as mark (mark.student.id)}
-    <li>
+    <li class="row">
       <span class="line-name">
         {mark.student.name}<span class="line-detail">{mark.student.matric_number}</span>
       </span>
       <span class="line-note {mark.status ?? 'unmarked'}">
         {#if mark.status === "present"}
           Present{mark.marked_at ? `, ${formatTime(mark.marked_at)}` : ""}
+          {#if mark.method === "manual"}
+            <span class="how">Manual Mark: {mark.reason}</span>
+          {:else if mark.method === "confirmed"}
+            <span class="how">confirmed by you</span>
+          {/if}
         {:else if mark.status === "absent"}
           Absent
         {:else}
           Not yet
+          {#if isOpen && marking?.id !== mark.student.id}
+            <button
+              type="button"
+              class="quiet"
+              aria-label={`Mark ${mark.student.name} Present by hand`}
+              onclick={() => startManualMark(mark.student)}
+              disabled={busy}
+            >
+              Mark Present by hand
+            </button>
+          {/if}
         {/if}
       </span>
+      {#if isOpen && marking?.id === mark.student.id}
+        {@const student = mark.student}
+        <form class="manual" onsubmit={(event) => saveManualMark(event, student)}>
+          <div class="field">
+            <label for="manual-reason">Why {student.name} needs a Manual Mark</label>
+            <input
+              id="manual-reason"
+              bind:value={reason}
+              maxlength="200"
+              placeholder="The camera didn't recognise them in the dim hall"
+              autocomplete="off"
+              required
+            />
+          </div>
+          <div class="field">
+            <PinField id="manual-pin" label="Your Lecturer PIN" bind:value={pin} />
+          </div>
+          <div class="actions">
+            <button type="submit" disabled={busy || !reason.trim() || pin.length < 4}>
+              Mark {student.name} Present
+            </button>
+            <button type="button" class="quiet" onclick={() => (marking = null)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      {/if}
     </li>
   {:else}
     <li><span class="line-name">No Students are registered on this Course</span></li>
@@ -211,6 +333,28 @@
   .line-note.present {
     color: var(--green);
     font-weight: 600;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .how {
+    display: block;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.9rem;
+  }
+
+  .manual {
+    display: grid;
+    flex-basis: 100%;
+    gap: 1rem;
+    padding: 1rem 0 0.5rem;
+  }
+
+  .manual .actions {
+    margin: 0;
   }
 
   .line-note.absent {

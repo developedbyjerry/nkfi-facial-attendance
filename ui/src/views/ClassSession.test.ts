@@ -7,6 +7,13 @@ import ClassSession from "./ClassSession.svelte";
 const NGOZI = { id: 1, matric_number: "ND/CS/24/001", name: "Ngozi Eze" };
 const KEMI = { id: 3, matric_number: "ND/CS/24/003", name: "Kemi Ajayi" };
 
+const UNMARKED = {
+  status: null,
+  marked_at: null,
+  method: null,
+  reason: null,
+} as const;
+
 const OPEN: Session = {
   id: 4,
   semester: { id: 3, name: "2026/2027 First" },
@@ -15,11 +22,12 @@ const OPEN: Session = {
   opened_at: "2027-01-11T08:00:00+00:00",
   closed_at: null,
   outside_timetable: false,
+  uncertain_match: [],
   present: 1,
   expected: 2,
   marks: [
-    { student: NGOZI, status: "present", marked_at: "2027-01-11T08:03:00+00:00" },
-    { student: KEMI, status: null, marked_at: null },
+    { ...UNMARKED, student: NGOZI, status: "present", marked_at: "2027-01-11T08:03:00+00:00" },
+    { ...UNMARKED, student: KEMI },
   ],
 };
 
@@ -63,7 +71,10 @@ describe("ClassSession", () => {
     const closed: Session = {
       ...OPEN,
       closed_at: "2027-01-11T08:50:00+00:00",
-      marks: [OPEN.marks[0], { student: KEMI, status: "absent", marked_at: OPEN.opened_at }],
+      marks: [
+        OPEN.marks[0],
+        { ...UNMARKED, student: KEMI, status: "absent", marked_at: OPEN.opened_at },
+      ],
     };
     const fetchMock = laptopAnswers([200, closed]);
     render(ClassSession, { session: OPEN, onDone: vi.fn() });
@@ -76,5 +87,89 @@ describe("ClassSession", () => {
     expect(screen.getByText("Kemi Ajayi").closest("li")?.textContent).toMatch(/Absent/);
     const [path] = fetchMock.mock.calls[0] as unknown as [string];
     expect(path).toBe("/api/class-sessions/4/close");
+  });
+
+  it("says which Present marks a Lecturer confirmed or set by hand", () => {
+    laptopAnswers();
+    const session: Session = {
+      ...OPEN,
+      marks: [
+        { ...OPEN.marks[0], method: "confirmed" },
+        {
+          ...UNMARKED,
+          student: KEMI,
+          status: "present",
+          marked_at: "2027-01-11T08:05:00+00:00",
+          method: "manual",
+          reason: "Not enrolled yet",
+        },
+      ],
+    };
+    render(ClassSession, { session, onDone: vi.fn() });
+
+    expect(screen.getByText("Ngozi Eze").closest("li")?.textContent).toMatch(/confirmed by you/);
+    expect(screen.getByText("Kemi Ajayi").closest("li")?.textContent).toMatch(
+      /Manual Mark: Not enrolled yet/,
+    );
+  });
+
+  it("lets the Lecturer mark a Student Present by hand with a reason and their PIN", async () => {
+    const marked: Session = {
+      ...OPEN,
+      present: 2,
+      marks: [
+        OPEN.marks[0],
+        {
+          ...UNMARKED,
+          student: KEMI,
+          status: "present",
+          marked_at: "2027-01-11T08:05:00+00:00",
+          method: "manual",
+          reason: "Camera failed",
+        },
+      ],
+    };
+    const fetchMock = laptopAnswers([201, marked]);
+    render(ClassSession, { session: OPEN, onDone: vi.fn() });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Mark Kemi Ajayi Present by hand" }));
+    await fireEvent.input(screen.getByLabelText("Why Kemi Ajayi needs a Manual Mark"), {
+      target: { value: "Camera failed" },
+    });
+    await fireEvent.input(screen.getByLabelText("Your Lecturer PIN"), {
+      target: { value: "5170" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Mark Kemi Ajayi Present" }));
+
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/class-sessions/4/manual-marks");
+    expect(JSON.parse(init.body as string)).toEqual({
+      student_id: 3,
+      reason: "Camera failed",
+      pin: "5170",
+    });
+    expect(await screen.findByText("2 of 2 Students marked Present")).toBeTruthy();
+    expect(screen.getByText("Kemi Ajayi").closest("li")?.textContent).toMatch(/Manual Mark/);
+  });
+
+  it("offers no Manual Mark once a Class Session is closed", () => {
+    laptopAnswers();
+    render(ClassSession, {
+      session: { ...OPEN, closed_at: "2027-01-11T08:50:00+00:00" },
+      onDone: vi.fn(),
+    });
+
+    expect(screen.queryByRole("button", { name: /by hand/ })).toBeNull();
+  });
+
+  it("asks again about a match still waiting for the Lecturer after a reload", () => {
+    laptopAnswers();
+    const photo = "/api/class-sessions/4/students/3/enrollment-photo";
+    render(ClassSession, {
+      session: { ...OPEN, uncertain_match: [{ ...KEMI, photo }] },
+      onDone: vi.fn(),
+    });
+
+    expect(screen.getByRole("heading", { name: "Is this Kemi Ajayi?" })).toBeTruthy();
   });
 });

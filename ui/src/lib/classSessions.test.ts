@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { countText, scanNotice, students } from "./classSessions";
 
 const NGOZI = { id: 1, matric_number: "ND/CS/24/001", name: "Ngozi Eze" };
-const counts = { present: 1, expected: 3, liveness: null };
+const counts = { present: 1, expected: 3, liveness: null, candidates: [] };
 
 describe("scanNotice", () => {
   it("names the Student marked Present", () => {
@@ -22,6 +22,13 @@ describe("scanNotice", () => {
 
   it("asks for one Student at a time when it sees several faces", () => {
     expect(scanNotice({ result: "several_faces", student: null, ...counts })?.tone).toBe("problem");
+  });
+
+  it("asks the Student to wait while the Lecturer checks an uncertain match", () => {
+    expect(scanNotice({ result: "needs_confirmation", student: null, ...counts })).toEqual({
+      text: "Please wait: the Lecturer is checking who you are.",
+      tone: "info",
+    });
   });
 
   it("reports a face it doesn't know as not recognised for this Course", () => {

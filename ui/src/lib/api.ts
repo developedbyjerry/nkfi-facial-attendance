@@ -374,6 +374,13 @@ export type AttendanceMark = {
   /** null until the Student is marked; closing marks the rest Absent. */
   status: "present" | "absent" | null;
   marked_at: string | null;
+  /**
+   * How a Present mark was made: a confident match, an uncertain one the Lecturer confirmed,
+   * or a Manual Mark. Null until marked, and for Absent.
+   */
+  method: "matched" | "confirmed" | "manual" | null;
+  /** The Lecturer's reason, for a Manual Mark. */
+  reason: string | null;
 };
 
 export type ClassSession = {
@@ -385,6 +392,8 @@ export type ClassSession = {
   closed_at: string | null;
   /** Opened outside every Lecture Slot of its Course: a make-up or extra lecture. */
   outside_timetable: boolean;
+  /** An uncertain match waiting for the Lecturer, closest first; empty when none is. */
+  uncertain_match: Candidate[];
   present: number;
   expected: number;
   marks: AttendanceMark[];
@@ -396,6 +405,7 @@ export type ScanResult =
   | "checking_liveness"
   | "liveness_failed"
   | "not_recognised"
+  | "needs_confirmation"
   | "marked"
   | "already_marked";
 
@@ -410,7 +420,12 @@ export type Scan = {
   expected: number;
   /** Set while the Liveness Check is under way, or has just failed and starts again. */
   liveness: { step: LivenessStep; failure: LivenessFailure | null } | null;
+  /** For needs_confirmation: who the face might be, closest first. */
+  candidates: Candidate[];
 };
+
+/** A Student an uncertain match might be, with the path of their Enrollment Photo. */
+export type Candidate = MarkedStudent & { photo: string };
 
 /** The Courses this laptop's Lecturer can open a Class Session for today. */
 export const offeredCourses = () => api<OfferedCourse[]>("GET", "/api/device/courses");
@@ -432,6 +447,21 @@ export const getClassSession = (sessionId: number) =>
 /** One camera frame, as a JPEG, for the laptop to look for an expected Student in. */
 export const scanFrame = (sessionId: number, frame: Blob) =>
   api<Scan>("POST", `/api/class-sessions/${sessionId}/frames`, new FileBody(frame));
+
+/** The Lecturer says which of the Students shown an uncertain match is. */
+export const confirmMatch = (sessionId: number, studentId: number) =>
+  api<Scan>("POST", `/api/class-sessions/${sessionId}/confirmation`, { student_id: studentId });
+
+/** The Lecturer says an uncertain match is none of the Students shown. */
+export const rejectMatch = (sessionId: number) =>
+  api<null>("DELETE", `/api/class-sessions/${sessionId}/confirmation`);
+
+export const setManualMark = (sessionId: number, studentId: number, reason: string, pin: string) =>
+  api<ClassSession>("POST", `/api/class-sessions/${sessionId}/manual-marks`, {
+    student_id: studentId,
+    reason,
+    pin,
+  });
 
 export const closeClassSession = (sessionId: number) =>
   api<ClassSession>("POST", `/api/class-sessions/${sessionId}/close`);
