@@ -5,6 +5,37 @@ const $ = (id) => document.getElementById(id);
 
 let selected = null; // { code, name, has_pin } chosen on the picker
 
+// ---- Boxed PIN entry: one real input drawn as four character boxes ----
+
+function refreshPin(input) {
+  const digits = input.value;
+  input.parentElement.querySelectorAll(".pin-box").forEach((box, i) => {
+    box.textContent = i < digits.length ? "\u25CF" : "";
+    box.classList.toggle("filled", i < digits.length);
+    box.classList.toggle("current", i === Math.min(digits.length, 3));
+  });
+}
+
+for (const input of document.querySelectorAll(".pin-input")) {
+  for (let i = 0; i < 4; i++) {
+    const box = document.createElement("span");
+    box.className = "pin-box";
+    box.setAttribute("aria-hidden", "true");
+    input.parentElement.append(box);
+  }
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 4);
+    refreshPin(input);
+  });
+  input.addEventListener("focus", () => refreshPin(input));
+  refreshPin(input);
+}
+
+function clearForm(form) {
+  form.reset();
+  form.querySelectorAll(".pin-input").forEach(refreshPin);
+}
+
 function show(view) {
   for (const v of views) $(v).hidden = v !== view;
   $("hodNav").hidden = !["homeView", "changePinView"].includes(view);
@@ -33,7 +64,7 @@ async function api(method, path, body) {
   if (res.status !== 204) data = await res.json().catch(() => null);
   if (!res.ok) {
     let detail = data && data.detail;
-    if (Array.isArray(detail)) detail = "PINs must be exactly 4 digits.";
+    if (Array.isArray(detail)) detail = "A PIN is exactly 4 digits. Check it and try again.";
     const err = new Error(detail || `Request failed (${res.status})`);
     err.status = res.status;
     throw err;
@@ -64,11 +95,11 @@ async function showDepartments() {
     const btn = document.createElement("button");
     btn.type = "button";
     const name = document.createElement("span");
-    name.className = "name";
+    name.className = "line-name";
     name.textContent = d.name;
     const state = document.createElement("span");
-    state.className = "state";
-    state.textContent = d.has_pin ? "Log in" : "No HOD PIN yet: set one";
+    state.className = d.has_pin ? "line-note action" : "line-note unset";
+    state.textContent = d.has_pin ? "Log in" : "Set HOD PIN";
     btn.append(name, state);
     btn.addEventListener("click", () => showPin(d));
     li.append(btn);
@@ -79,29 +110,29 @@ async function showDepartments() {
 
 function showPin(department) {
   selected = department;
+  say("");
   const first = !department.has_pin;
   $("pinTitle").textContent = department.name;
   $("pinHelp").textContent = first
-    ? "Choose a 4-digit HOD PIN for this Department. Only its HOD should know it."
-    : "Enter this Department's HOD PIN.";
+    ? "This Department has no HOD PIN yet. Choose 4 digits that only you, the HOD, will know."
+    : "Enter your 4-digit HOD PIN.";
   $("confirmRow").hidden = !first;
   $("pinConfirm").required = first;
   $("pinSubmit").textContent = first ? "Set PIN and log in" : "Log in";
-  $("pinForm").reset();
+  clearForm($("pinForm"));
   show("pinView");
   $("pinInput").focus();
 }
 
 function showHome(department) {
   $("homeTitle").textContent = department.name;
-  $("subtitle").textContent = `Central PC · ${department.name}`;
   show("homeView");
 }
 
 $("setupBtn").addEventListener("click", async () => {
   try {
     await api("POST", "/api/setup", { role: "central_pc" });
-    say("This machine is now the Central PC. Each HOD can set their PIN below.");
+    say("This computer is now the Central PC. Each HOD can now set their PIN.");
     await showDepartments();
   } catch (e) {
     say(e.message, "error");
@@ -118,7 +149,7 @@ $("pinForm").addEventListener("submit", async (event) => {
   const pin = $("pinInput").value;
   try {
     if (!selected.has_pin) {
-      if (pin !== $("pinConfirm").value) throw new Error("The two PINs don't match.");
+      if (pin !== $("pinConfirm").value) throw new Error("The two PINs don't match. Type the same 4 digits in both.");
       await api("PUT", `/api/departments/${selected.code}/pin`, { pin });
     }
     const login = await api("POST", "/api/sessions", { department: selected.code, pin });
@@ -128,7 +159,7 @@ $("pinForm").addEventListener("submit", async (event) => {
     showHome(me.department);
   } catch (e) {
     say(e.message, "error");
-    $("pinForm").reset();
+    clearForm($("pinForm"));
     $("pinInput").focus();
   }
 });
@@ -140,14 +171,13 @@ $("logoutBtn").addEventListener("click", async () => {
     /* already logged out */
   }
   sessionStorage.removeItem("hodToken");
-  $("subtitle").textContent = "Central PC";
   say("You're logged out.");
   showDepartments();
 });
 
 $("changePinBtn").addEventListener("click", () => {
   say("");
-  $("changePinForm").reset();
+  clearForm($("changePinForm"));
   show("changePinView");
   $("currentPin").focus();
 });
@@ -168,7 +198,7 @@ $("changePinForm").addEventListener("submit", async (event) => {
     showHome(me.department);
   } catch (e) {
     say(e.message, "error");
-    $("changePinForm").reset();
+    clearForm($("changePinForm"));
     $("currentPin").focus();
   }
 });
