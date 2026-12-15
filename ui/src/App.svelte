@@ -13,7 +13,9 @@
     type Course,
     type Department,
     type DepartmentRef,
+    type FaceEnrollment,
     type Semester,
+    type Student,
   } from "./lib/api";
   import { say } from "./lib/notice.svelte";
   import ChangePin from "./views/ChangePin.svelte";
@@ -25,6 +27,7 @@
   import Registrations from "./views/Registrations.svelte";
   import SemesterCourses from "./views/SemesterCourses.svelte";
   import Semesters from "./views/Semesters.svelte";
+  import FaceEnrollmentView from "./views/FaceEnrollment.svelte";
   import Students from "./views/Students.svelte";
   import PinEntry from "./views/PinEntry.svelte";
   import Setup from "./views/Setup.svelte";
@@ -39,7 +42,13 @@
     | { name: "change-pin"; department: DepartmentRef }
     | { name: Section; department: DepartmentRef }
     | { name: "semester"; department: DepartmentRef; semester: Semester }
-    | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course };
+    | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course }
+    | {
+        name: "face-enrollment";
+        department: DepartmentRef;
+        student: Student;
+        enrollment: FaceEnrollment | null;
+      };
 
   let screen = $state<Screen>({ name: "loading" });
   /** Every screen that has a department in it belongs to a logged-in HOD. */
@@ -119,7 +128,19 @@
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}
-      <Students {department} onBack={home} />
+      <Students
+        {department}
+        onEnroll={(student, enrollment) =>
+          go({ name: "face-enrollment", department, student, enrollment })}
+        onBack={home}
+      />
+    {:else if screen.name === "face-enrollment"}
+      <FaceEnrollmentView
+        student={screen.student}
+        enrollment={screen.enrollment}
+        onDone={() => (screen = { name: "students", department })}
+        onBack={() => go({ name: "students", department })}
+      />
     {:else if screen.name === "semesters"}
       <Semesters
         onOpen={(semester) => go({ name: "semester", department, semester })}

@@ -25,8 +25,8 @@ nkfi-facial-attendance/
 │   ├── adr/                       # architecture decision records
 │   └── agents/                    # issue tracker, triage labels, domain docs
 ├── intent/intent.md
-├── scripts/                       # (later)
-│   ├── fetch_models.py            # (later, #4) download YuNet + SFace ONNX, check sha256
+├── scripts/                       # developer scripts; the app never downloads anything
+│   ├── fetch_models.py            # download YuNet + SFace ONNX into face/models/, check sha256
 │   └── build_release.py           # (later, #18) self-contained Windows zip
 │
 ├── nkfi_attendance/               # the Python app (FastAPI on 127.0.0.1)
@@ -44,11 +44,12 @@ nkfi-facial-attendance/
 │   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
-│   │   ├── yunet_sface.py         # (later, #4/#7) the real adapter (ADR-0002)
+│   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
+│   │   ├── vectors.py             # cosine similarity; vectors to and from bytes
 │   │   ├── matcher.py             # (later, #9/#11) match thresholds, uncertain matches
 │   │   ├── liveness.py            # (later, #10) head-turn Liveness Check
-│   │   └── models/                # (later) ONNX files, git-ignored, fetched by script
-│   ├── enrollment/                # (later, #7) Face Enrollment
+│   │   └── models/                # ONNX files, git-ignored, fetched by scripts/fetch_models.py
+│   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
 │   ├── devices/                   # (later, #8) Capture Device registration, Capture Pack
 │   ├── class_sessions/            # (later, #9, #11) Class Session, Attendance Mark, Manual Mark
 │   ├── session_files/             # (later, #12) Session File export and handover
@@ -79,7 +80,7 @@ nkfi-facial-attendance/
 │   ├── conftest.py                # client fixtures: fake clock, fake Face Engine, cheap test settings; logged-in HODs
 │   ├── fakes.py                   # FakeClock, FakeFaceEngine
 │   ├── api/test_<module>.py       # one file per module, driven through the HTTP API
-│   └── real_model/                # (later, #4) @pytest.mark.real_model; skipped without test_images/
+│   └── real_model/                # @pytest.mark.real_model: the real Face Engine on test_images/
 ├── test_images/                   # git-ignored real photos for real-model tests; never committed
 └── data/                          # git-ignored attendance database of a developer run
 ```
@@ -105,10 +106,10 @@ Dependency rules:
 
 | Ticket | Builds | Folders |
 | --- | --- | --- |
-| #4 | Face model timing and accuracy test | `scripts/fetch_models.py`, `face/yunet_sface.py`, `tests/real_model/` |
+| #4 | Face model timing and accuracy test | more `tests/real_model/` (Liveness Check frames, matching 50 Students), run on the Core i3 |
 | #5 ✅ | Central PC setup, HOD PIN | `machine/`, `access/`, `directory/` (Departments) |
 | #6 ✅ | Semester, Courses, Lecturers, Course Registrations, and the Student record they need | `db/migrate.py` + `migrations/`, `directory/`, `access/` (Lecturer PIN) |
-| #7 | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/` |
+| #7 ✅ | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/yunet_sface.py`, `scripts/fetch_models.py`, `tests/real_model/` |
 | #8 | Capture Device registration, Capture Pack | `devices/` |
 | #9 | Run a Class Session | `class_sessions/`, `face/matcher.py` |
 | #10 | Head-turn Liveness Check | `face/liveness.py` |
@@ -126,4 +127,4 @@ Each ticket also adds its screens to `ui/src/views/`, its endpoints to `ui/src/l
 ## Planned, not built yet
 
 - **Locked dependencies (#18).** The release pins exact Python versions with `pip-tools` (`requirements.lock`), and `ui/package-lock.json` already pins the UI. The release zip bundles the built UI, so the Central PC never needs Node.
-- **Real-model checks (#4).** These are the first `real_model` tests. They need the user's local photos in `test_images/` and are never run in CI.
+- **Timing on a Core i3 (#4).** The `real_model` tests from #7 check recognition on local photos in `test_images/<person>/` and are never run in CI. #4 adds the Liveness Check frames and the 50-Student match budget, measured on the target laptop.

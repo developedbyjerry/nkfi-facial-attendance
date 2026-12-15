@@ -7,26 +7,40 @@
     createStudent,
     errorText,
     LEVELS,
+    listFaceEnrollments,
     listStudents,
     type DepartmentRef,
+    type FaceEnrollment,
     type Level,
     type Student,
   } from "../lib/api";
   import { say } from "../lib/notice.svelte";
 
-  let { department, onBack }: { department: DepartmentRef; onBack: () => void } = $props();
+  let {
+    department,
+    onEnroll,
+    onBack,
+  }: {
+    department: DepartmentRef;
+    onEnroll: (student: Student, enrollment: FaceEnrollment | null) => void;
+    onBack: () => void;
+  } = $props();
 
   const generalStudies = $derived(department.code === "GNS");
 
   let students = $state<Student[]>([]);
+  let enrollments = $state<Map<number, FaceEnrollment>>(new Map());
   let matricNumber = $state("");
   let name = $state("");
   let level = $state<Level>("ND I");
   let busy = $state(false);
 
   const load = () =>
-    listStudents()
-      .then((list) => (students = list))
+    Promise.all([listStudents(), listFaceEnrollments()])
+      .then(([list, enrolled]) => {
+        students = list;
+        enrollments = new Map(enrolled.map((e) => [e.student_id, e]));
+      })
       .catch((error: unknown) => say(errorText(error), "error"));
 
   onMount(load);
@@ -53,7 +67,7 @@
 <p class="lede">
   {generalStudies
     ? "Every Department's Students, for registering onto General Studies Courses. Each Student's own Department adds them."
-    : "Your Department's Students. Face Enrollment comes in the next update."}
+    : "Your Department's Students. Enroll each one's face before their first Class Session."}
 </p>
 
 {#if students.length === 0}
@@ -65,12 +79,28 @@
 {:else}
   <ul class="register">
     {#each students as student (student.id)}
-      <li>
+      {@const enrollment = enrollments.get(student.id) ?? null}
+      <li class="row">
         <span class="line-name">
-          {student.name}<span class="line-detail">{student.matric_number}</span>
+          {student.name}<span class="line-detail">
+            {student.matric_number}, {generalStudies
+              ? `${student.department}, `
+              : ""}{student.level}
+          </span>
         </span>
-        <span class="line-note">
-          {generalStudies ? `${student.department}, ` : ""}{student.level}
+        <span class="status">
+          <span class="line-note" class:unset={!enrollment}>
+            {enrollment ? `Enrolled, ${enrollment.snapshots} snapshots` : "Not enrolled"}
+          </span>
+          {#if !generalStudies}
+            <button
+              type="button"
+              aria-label={`${enrollment ? "Add snapshots for" : "Enroll the face of"} ${student.name}`}
+              onclick={() => onEnroll(student, enrollment)}
+            >
+              {enrollment ? "Add snapshots" : "Enroll face"}
+            </button>
+          {/if}
         </span>
       </li>
     {/each}
@@ -96,3 +126,18 @@
     <div class="actions"><button type="submit" disabled={busy}>Add Student</button></div>
   </form>
 {/if}
+
+<style>
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: end;
+    gap: 0.25rem 1rem;
+  }
+
+  .line-note.unset {
+    color: var(--red);
+    font-weight: 600;
+  }
+</style>

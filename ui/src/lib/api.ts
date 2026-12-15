@@ -17,17 +17,21 @@ export const hodToken = {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The Central PC's whole answer, for refusals that carry more than a message. */
+  readonly detail: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, detail: unknown = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.detail = detail;
   }
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
-async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+/** One request with the HOD's login; a refusal becomes an ApiError. */
+async function request(method: Method, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = hodToken.get();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -36,9 +40,17 @@ async function api<T>(method: Method, path: string, body?: unknown): Promise<T> 
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data: unknown = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(errorMessage(data, res.status), res.status);
-  return data as T;
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null);
+    const detail = (data as { detail?: unknown } | null)?.detail ?? null;
+    throw new ApiError(errorMessage(data, res.status), res.status, detail);
+  }
+  return res;
+}
+
+async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const res = await request(method, path, body);
+  return (res.status === 204 ? null : await res.json().catch(() => null)) as T;
 }
 
 type ValidationError = { loc?: (string | number)[]; msg?: string };
@@ -53,6 +65,8 @@ const FIELD_HELP: Record<string, string> = {
 function errorMessage(data: unknown, status: number): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
+  const message = (detail as { message?: unknown } | null)?.message;
+  if (typeof message === "string") return message;
   // FastAPI's validation errors arrive as a list: explain the first one.
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0] as ValidationError;
@@ -180,3 +194,50 @@ export const addCourseRegistration = (semesterId: number, courseId: number, stud
 
 export const removeCourseRegistration = (semesterId: number, courseId: number, studentId: number) =>
   api<null>("DELETE", `${semesterCoursePath(semesterId, courseId)}/registrations/${studentId}`);
+
+// --- Face Enrollment (#7) -----------------------------------------------------------
+
+export type FaceEnrollment = {
+  student_id: number;
+  snapshots: number;
+  model_versions: string[];
+  enrolled_at: string;
+  enrolled_by: string; // the Department whose HOD enrolled them
+  confirmed_different_from: number[]; // Look-alikes the HOD confirmed are other people
+};
+
+/** An enrolled Student whose face is too like the one being enrolled. */
+export type LookAlike = {
+  id: number;
+  name: string;
+  matric_number: string;
+  department: string;
+  photo: string; // base64 JPEG
+};
+
+/** The look-alike Student behind a refused Face Enrollment, if that's why it was refused. */
+export function lookAlikeOf(error: unknown): LookAlike | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return (error.detail as { look_alike?: LookAlike } | null)?.look_alike ?? null;
+}
+
+export const listFaceEnrollments = () => api<FaceEnrollment[]>("GET", "/api/face-enrollments");
+
+/** Snapshots are base64 JPEGs, as the camera takes them. */
+export const checkSnapshot = (snapshot: string) =>
+  api<{ usable: boolean; problem: string | null }>("POST", "/api/snapshot-checks", { snapshot });
+
+export const enrollFace = (
+  studentId: number,
+  enrollment: {
+    id_card_checked: boolean;
+    consent_given: boolean;
+    snapshots: string[];
+    different_from: number[];
+  },
+) => api<FaceEnrollment>("PUT", `/api/students/${studentId}/face-enrollment`, enrollment);
+
+export const addFaceSnapshots = (
+  studentId: number,
+  body: { snapshots: string[]; different_from: number[] },
+) => api<FaceEnrollment>("POST", `/api/students/${studentId}/face-snapshots`, body);
