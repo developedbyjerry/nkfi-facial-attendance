@@ -5,14 +5,14 @@
   import SelectField from "../components/SelectField.svelte";
   import {
     errorText,
-    listRegistrations,
+    addCourseRegistration,
+    listCourseRegistrations,
     listStudents,
-    prefillRegistrations,
-    register,
-    unregister,
+    prefillCourseRegistrations,
+    removeCourseRegistration,
     type Course,
     type DepartmentRef,
-    type Registration,
+    type CourseRegistration,
     type Semester,
     type Student,
   } from "../lib/api";
@@ -29,7 +29,7 @@
 
   const generalStudies = $derived(department.code === "GNS");
 
-  let registrations = $state<Registration[]>([]);
+  let registrations = $state<CourseRegistration[]>([]);
   let students = $state<Student[]>([]);
   let chosen = $state<number | undefined>();
   let busy = $state(false);
@@ -37,7 +37,7 @@
   const unregistered = $derived(students.filter((s) => !registrations.some((r) => r.id === s.id)));
 
   const load = () =>
-    Promise.all([listRegistrations(semester.id, course.id), listStudents()])
+    Promise.all([listCourseRegistrations(semester.id, course.id), listStudents()])
       .then(([r, s]) => {
         registrations = r;
         students = s;
@@ -60,7 +60,7 @@
 
   const prefill = () =>
     act(async () => {
-      const { added } = await prefillRegistrations(semester.id, course.id);
+      const { added } = await prefillCourseRegistrations(semester.id, course.id);
       return added === 0
         ? "Every matching Student was already registered."
         : `${added} ${added === 1 ? "Student" : "Students"} registered.`;
@@ -71,15 +71,15 @@
     const student = students.find((s) => s.id === chosen);
     if (!student) return;
     return act(async () => {
-      await register(semester.id, course.id, student.id);
+      await addCourseRegistration(semester.id, course.id, student.id);
       chosen = undefined;
       return `${student.name} registered for ${course.code}.`;
     });
   };
 
-  const remove = (student: Registration) =>
+  const remove = (student: CourseRegistration) =>
     act(async () => {
-      await unregister(semester.id, course.id, student.id);
+      await removeCourseRegistration(semester.id, course.id, student.id);
       return `${student.name} is no longer registered for ${course.code}.`;
     });
 </script>
@@ -126,7 +126,7 @@
 
 <form class="entry" onsubmit={add}>
   <h2>Register one more Student</h2>
-  <p class="hint">For carryover Students and other exceptions.</p>
+  <p class="hint">For Carryover Students and other exceptions.</p>
   <SelectField
     id="registration-student"
     label="Student"

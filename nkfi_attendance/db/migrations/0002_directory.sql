@@ -28,11 +28,11 @@ CREATE TABLE lecturers (
     UNIQUE (department, name)
 );
 
--- One Lecturer per Course per Semester.
-CREATE TABLE course_lecturers (
+-- The Courses a Semester runs, each with its one Lecturer once assigned.
+CREATE TABLE semester_courses (
     semester_id INTEGER NOT NULL REFERENCES semesters(id),
     course_id   INTEGER NOT NULL REFERENCES courses(id),
-    lecturer_id INTEGER NOT NULL REFERENCES lecturers(id),
+    lecturer_id INTEGER REFERENCES lecturers(id),
     PRIMARY KEY (semester_id, course_id)
 );
 
@@ -46,9 +46,12 @@ CREATE TABLE students (
 );
 
 CREATE TABLE course_registrations (
-    semester_id   INTEGER NOT NULL REFERENCES semesters(id),
-    course_id     INTEGER NOT NULL REFERENCES courses(id),
+    semester_id   INTEGER NOT NULL,
+    course_id     INTEGER NOT NULL,
     student_id    INTEGER NOT NULL REFERENCES students(id),
-    registered_at TEXT NOT NULL,  -- ISO-8601 UTC; Attendance Rate counts from here
-    PRIMARY KEY (semester_id, course_id, student_id)
+    -- ISO-8601 UTC. Attendance Rate counts the Course's Class Sessions held on or after
+    -- this date (its date part, in the Central PC's time zone): see #13.
+    registered_at TEXT NOT NULL,
+    PRIMARY KEY (semester_id, course_id, student_id),
+    FOREIGN KEY (semester_id, course_id) REFERENCES semester_courses(semester_id, course_id)
 );

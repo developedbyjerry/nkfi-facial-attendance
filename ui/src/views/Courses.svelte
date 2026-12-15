@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { levelFromCode } from "../lib/courses";
   import { onMount } from "svelte";
 
   import SelectField from "../components/SelectField.svelte";
@@ -20,6 +21,12 @@
   let title = $state("");
   let level = $state<Level>("ND I");
   let busy = $state(false);
+
+  // Typing a code chooses its Level; the HOD can still change it.
+  $effect(() => {
+    const fromCode = levelFromCode(code);
+    if (fromCode) level = fromCode;
+  });
 
   const load = () =>
     listCourses()
@@ -47,7 +54,9 @@
 
 <button type="button" class="quiet back" onclick={onBack}>Back to your Department</button>
 <h1>Courses</h1>
-<p class="lede">Your Department's Courses. Each Semester you choose who teaches them.</p>
+<p class="lede">
+  Your Department's Courses. Each Semester runs some of them, and you choose who teaches each.
+</p>
 
 {#if courses.length === 0}
   <p class="empty">No Courses yet. Add the first one below.</p>

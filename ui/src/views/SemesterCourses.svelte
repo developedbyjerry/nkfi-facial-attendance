@@ -2,11 +2,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import SelectField from "../components/SelectField.svelte";
   import {
+    addCourseToSemester,
     assignLecturer,
     errorText,
+    listCourses,
     listLecturers,
     semesterCourses,
+    type Course,
     type Lecturer,
     type Semester,
     type SemesterCourse,
@@ -24,16 +28,41 @@
 
   let courses = $state<SemesterCourse[]>([]);
   let lecturers = $state<Lecturer[]>([]);
+  let departmentCourses = $state<Course[]>([]);
+  let chosen = $state<number | undefined>();
+  let busy = $state(false);
+
+  const notRunning = $derived(
+    departmentCourses.filter((c) => !courses.some((running) => running.id === c.id)),
+  );
 
   const load = () =>
-    Promise.all([semesterCourses(semester.id), listLecturers()])
-      .then(([c, l]) => {
-        courses = c;
+    Promise.all([semesterCourses(semester.id), listLecturers(), listCourses()])
+      .then(([running, l, all]) => {
+        courses = running;
         lecturers = l;
+        departmentCourses = all;
       })
       .catch((error: unknown) => say(errorText(error), "error"));
 
   onMount(load);
+
+  async function addCourse(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const course = departmentCourses.find((c) => c.id === chosen);
+    if (!course) return;
+    busy = true;
+    try {
+      await addCourseToSemester(semester.id, course.id);
+      say(`${course.code} runs this Semester. Choose its Lecturer, then register its Students.`);
+      chosen = undefined;
+      await load();
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
 
   async function assign(course: SemesterCourse, value: string): Promise<void> {
     const lecturer = lecturers.find((l) => l.id === Number(value));
@@ -56,10 +85,12 @@
 </p>
 
 {#if courses.length === 0}
-  <p class="empty">Your Department has no Courses yet. Add them under Courses first.</p>
+  <p class="empty">This Semester runs no Courses yet. Add the first one below.</p>
 {:else}
   {#if lecturers.length === 0}
-    <p class="hint">Add your Lecturers under Lecturers before choosing who takes each Course.</p>
+    <p class="hint lecturers-hint">
+      Add your Lecturers under Lecturers before choosing who takes each Course.
+    </p>
   {/if}
   <ul class="register">
     {#each courses as course (course.id)}
@@ -92,6 +123,29 @@
   </ul>
 {/if}
 
+<form class="entry" onsubmit={addCourse}>
+  <h2>Add a Course to this Semester</h2>
+  {#if departmentCourses.length === 0}
+    <p class="hint">Your Department has no Courses yet. Add them under Courses first.</p>
+  {:else}
+    <SelectField
+      id="semester-course"
+      label="Course"
+      placeholder={notRunning.length
+        ? "Choose a Course"
+        : "Every Course already runs this Semester"}
+      options={notRunning.map((c) => ({
+        value: c.id,
+        label: `${c.code}, ${c.title} (${c.level})`,
+      }))}
+      bind:value={chosen}
+    />
+    <div class="actions">
+      <button type="submit" disabled={busy || chosen === undefined}>Add Course</button>
+    </div>
+  {/if}
+</form>
+
 <style>
   .controls {
     display: flex;
@@ -117,7 +171,12 @@
     box-shadow: 0 2px 0 var(--green);
   }
 
-  .hint {
+  .lecturers-hint {
     margin-bottom: 1rem;
+  }
+
+  .register + .entry,
+  .empty + .entry {
+    margin-top: 2.5rem;
   }
 </style>

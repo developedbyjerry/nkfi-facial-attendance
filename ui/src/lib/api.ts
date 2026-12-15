@@ -121,7 +121,7 @@ export type Student = {
   level: Level;
 };
 export type SemesterCourse = Course & { lecturer: Lecturer | null; registered: number };
-export type Registration = Student & { registered_at: string };
+export type CourseRegistration = Student & { registered_at: string };
 
 export const listSemesters = () => api<Semester[]>("GET", "/api/semesters");
 
@@ -152,23 +152,31 @@ export const listStudents = () => api<Student[]>("GET", "/api/students");
 export const createStudent = (student: { matric_number: string; name: string; level: Level }) =>
   api<Student>("POST", "/api/students", student);
 
-const offeringPath = (semesterId: number, courseId: number) =>
+const semesterCoursePath = (semesterId: number, courseId: number) =>
   `/api/semesters/${semesterId}/courses/${courseId}`;
 
 export const semesterCourses = (semesterId: number) =>
   api<SemesterCourse[]>("GET", `/api/semesters/${semesterId}/courses`);
 
+export const addCourseToSemester = (semesterId: number, courseId: number) =>
+  api<null>("PUT", semesterCoursePath(semesterId, courseId));
+
 export const assignLecturer = (semesterId: number, courseId: number, lecturerId: number) =>
-  api<null>("PUT", `${offeringPath(semesterId, courseId)}/lecturer`, { lecturer_id: lecturerId });
+  api<null>("PUT", `${semesterCoursePath(semesterId, courseId)}/lecturer`, {
+    lecturer_id: lecturerId,
+  });
 
-export const listRegistrations = (semesterId: number, courseId: number) =>
-  api<Registration[]>("GET", `${offeringPath(semesterId, courseId)}/registrations`);
+export const listCourseRegistrations = (semesterId: number, courseId: number) =>
+  api<CourseRegistration[]>("GET", `${semesterCoursePath(semesterId, courseId)}/registrations`);
 
-export const prefillRegistrations = (semesterId: number, courseId: number) =>
-  api<{ added: number }>("POST", `${offeringPath(semesterId, courseId)}/registrations/prefill`);
+export const prefillCourseRegistrations = (semesterId: number, courseId: number) =>
+  api<{ added: number }>(
+    "POST",
+    `${semesterCoursePath(semesterId, courseId)}/registrations/prefill`,
+  );
 
-export const register = (semesterId: number, courseId: number, studentId: number) =>
-  api<null>("PUT", `${offeringPath(semesterId, courseId)}/registrations/${studentId}`);
+export const addCourseRegistration = (semesterId: number, courseId: number, studentId: number) =>
+  api<null>("PUT", `${semesterCoursePath(semesterId, courseId)}/registrations/${studentId}`);
 
-export const unregister = (semesterId: number, courseId: number, studentId: number) =>
-  api<null>("DELETE", `${offeringPath(semesterId, courseId)}/registrations/${studentId}`);
+export const removeCourseRegistration = (semesterId: number, courseId: number, studentId: number) =>
+  api<null>("DELETE", `${semesterCoursePath(semesterId, courseId)}/registrations/${studentId}`);

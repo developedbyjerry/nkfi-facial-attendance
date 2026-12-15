@@ -2,23 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import login
-
-
-@pytest.fixture
-def hod(central_pc: TestClient) -> dict[str, str]:
-    """Computer Science's HOD, logged in."""
-    central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
-    return login(central_pc, "CS", "4821")
-
-
-def hod_of(client: TestClient, department: str) -> dict[str, str]:
-    client.put(f"/api/departments/{department}/pin", json={"pin": "9034"})
-    return login(client, department, "9034")
-
+from tests.conftest import hod_of
 
 FIRST_SEMESTER = {
     "name": "2026/2027 First Semester",
@@ -122,40 +108,46 @@ def test_lecturers_can_find_their_name_to_change_their_pin(central_pc, hod):
     assert r.json() == [{"id": lecturer, "name": "Mrs Amina Bello"}]
 
 
-def change_lecturer_pin(client: TestClient, lecturer: int, current: str, new: str):
-    return client.post(
-        f"/api/lecturers/{lecturer}/pin/change", json={"current_pin": current, "new_pin": new}
-    )
-
-
-def test_lecturer_changes_their_own_pin(central_pc, hod):
-    lecturer = add_lecturer(central_pc, hod)
-    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 204
-    # The old PIN no longer works; the new one does.
-    assert change_lecturer_pin(central_pc, lecturer, "5170", "1357").status_code == 401
-    assert change_lecturer_pin(central_pc, lecturer, "2468", "1357").status_code == 204
-
-
-def test_repeated_wrong_lecturer_pins_lock_the_lecturer_for_a_while(central_pc, hod, clock):
-    lecturer = add_lecturer(central_pc, hod)
-    for _ in range(5):
-        assert change_lecturer_pin(central_pc, lecturer, "0000", "2468").status_code == 401
-    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 429
-    clock.advance(minutes=6)
-    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 204
-
-
-def test_changing_an_unknown_lecturers_pin_gives_nothing_away(central_pc, hod):
-    assert change_lecturer_pin(central_pc, 999, "5170", "2468").status_code == 401
-
-
 # --- Assigning a Lecturer to a Course for a Semester ------------------------------
 
 
+def add_to_semester(client, hod, semester, course):
+    return client.put(f"/api/semesters/{semester}/courses/{course}", headers=hod)
+
+
 def semester_and_course(client: TestClient, hod: dict[str, str]) -> tuple[int, int]:
+    """A Semester with COM 111 added to it."""
     semester = client.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).json()["id"]
     course = client.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+    assert add_to_semester(client, hod, semester, course).status_code == 204
     return semester, course
+
+
+def test_a_semester_runs_only_the_courses_added_to_it(central_pc, hod):
+    semester, _ = semester_and_course(central_pc, hod)
+    com_112 = {"code": "COM 112", "title": "Introduction to Programming", "level": "ND I"}
+    central_pc.post("/api/courses", json=com_112, headers=hod)
+
+    rows = central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()
+    assert [row["code"] for row in rows] == ["COM 111"]
+
+
+def test_adding_a_course_to_a_semester_twice_changes_nothing(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    assert add_to_semester(central_pc, hod, semester, course).status_code == 204
+    assert len(central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()) == 1
+
+
+def test_a_course_outside_the_semester_takes_no_lecturer_or_registrations(central_pc, hod):
+    semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).json()["id"]
+    course = central_pc.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+    lecturer = add_lecturer(central_pc, hod)
+    student = add_student(central_pc, hod, "ND/CS/24/001")
+    path = f"/api/semesters/{semester}/courses/{course}/registrations"
+
+    assert assign(central_pc, hod, semester, course, lecturer).status_code == 404
+    assert central_pc.post(f"{path}/prefill", headers=hod).status_code == 404
+    assert central_pc.put(f"{path}/{student}", headers=hod).status_code == 404
 
 
 def assign(client, hod, semester, course, lecturer):
@@ -342,6 +334,7 @@ def test_general_studies_registers_students_from_every_department(central_pc, ho
     semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=gns).json()["id"]
     gns_101 = {"code": "GNS 101", "title": "Use of English I", "level": "ND I"}
     course = central_pc.post("/api/courses", json=gns_101, headers=gns).json()["id"]
+    add_to_semester(central_pc, gns, semester, course)
 
     assert prefill(central_pc, gns, semester, course).json() == {"added": 2}
     path = f"/api/semesters/{semester}/courses/{course}/registrations"
@@ -356,6 +349,7 @@ def test_other_hods_cannot_see_general_studies_registrations(central_pc, hod):
     semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=gns).json()["id"]
     gns_101 = {"code": "GNS 101", "title": "Use of English I", "level": "ND I"}
     course = central_pc.post("/api/courses", json=gns_101, headers=gns).json()["id"]
+    add_to_semester(central_pc, gns, semester, course)
 
     r = central_pc.get(f"/api/semesters/{semester}/courses/{course}/registrations", headers=hod)
     assert r.status_code == 404

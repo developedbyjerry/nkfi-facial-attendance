@@ -19,7 +19,7 @@ A **Student**'s year of study, either ND I or ND II.
 _Avoid_: Class, year, stage
 
 **Semester**:
-The academic period that **Course Registrations** and **Exam Eligibility** are counted within.
+The academic period that **Course Registrations** and **Exam Eligibility** are counted within. Each **Department** sets up its own, with start and end dates, and chooses which of its **Courses** the Semester runs.
 _Avoid_: Term, session (reserved for **Class Session**)
 
 ### People
@@ -37,7 +37,7 @@ The unique identifier the institution gives a **Student**, e.g. ND/CS/24/004.
 _Avoid_: Student ID, reg number
 
 **Lecturer**:
-A staff member who runs **Class Sessions** for a **Course** and is accountable for the **Attendance Marks** in them.
+A staff member who runs **Class Sessions** for a **Course** and is accountable for the **Attendance Marks** in them. Each **Course** a **Semester** runs has exactly one Lecturer, chosen by the **HOD**.
 _Avoid_: Supervisor, recorder, teacher
 
 **HOD**:
@@ -59,8 +59,12 @@ A unit of teaching owned by one **Department**, identified by a course code such
 _Avoid_: Subject, module, class
 
 **Course Registration**:
-The record that a given **Student** is expected to attend a given **Course** in a given **Semester**. It is what makes a student count toward that course's **Attendance Rate**.
+The record that a given **Student** is expected to attend a given **Course** in a given **Semester**. It is what makes a student count toward that course's **Attendance Rate**, from the date it was made. Usually made for every **Student** at the **Course**'s **Level** in its **Department** (every Department, for **General Studies**), then adjusted one Student at a time.
 _Avoid_: Enrolment (reserved for **Face Enrollment**), roster entry
+
+**Carryover Student**:
+A **Student** given a **Course Registration** for a **Course** outside their own **Level**, usually to retake it.
+_Avoid_: Repeater, spillover
 
 **Face Enrollment**:
 The capture and storage of a **Student**'s face, with their recorded consent, on the **Central PC** so they can be recognised later.

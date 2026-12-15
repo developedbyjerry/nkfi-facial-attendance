@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import date
-from typing import Annotated, Literal, Self
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, StringConstraints, model_validator
 
 from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
@@ -19,28 +17,28 @@ from nkfi_attendance.deps import (
     require_central_pc,
 )
 from nkfi_attendance.directory import service
+from nkfi_attendance.directory.models import (
+    AssignmentRequest,
+    CourseRequest,
+    LecturerRequest,
+    SemesterRequest,
+    StudentRequest,
+)
 
 router = APIRouter(prefix="/api", tags=["directory"])
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-
-Level = Literal["ND I", "ND II"]
-# A course code such as COM 111: letters, a space, digits. Stored as typed, matched ignoring case.
-CourseCode = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{2,5} ?\d{3}[A-Za-z]?$"
-    ),
-]
-
-MatricNumber = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=3, max_length=40)
-]
-Pin = Annotated[str, StringConstraints(pattern=r"^\d{4}$")]
-
 HodDepartment = Annotated[str, Depends(current_department)]
 Db = Annotated[Database, Depends(get_db)]
-Now = Annotated[Clock, Depends(get_clock)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
+
+NOT_IN_YOUR_DEPARTMENT = (
+    "That isn't in your Department's records, or the Semester doesn't run that Course."
+    " Go back and choose again"
+)
+
+
+def not_found() -> HTTPException:
+    return HTTPException(404, NOT_IN_YOUR_DEPARTMENT)
 
 
 # --- Departments -------------------------------------------------------------------
@@ -48,9 +46,7 @@ Now = Annotated[Clock, Depends(get_clock)]
 
 @router.get("/departments", dependencies=[Depends(require_central_pc)])
 def list_departments(db: Db):
-    return [
-        {"code": d.code, "name": d.name, "has_pin": d.has_pin} for d in service.list_departments(db)
-    ]
+    return [asdict(d) for d in service.list_departments(db)]
 
 
 @router.get("/departments/{code}")
@@ -62,28 +58,17 @@ def get_department(db: Db, code: str = Depends(own_department)):
     return {"code": d.code, "name": d.name}
 
 
+@router.get("/departments/{code}/lecturers", dependencies=[Depends(require_central_pc)])
+def lecturers_of_department(code: str, db: Db):
+    """Names only, with no login, so a Lecturer can find themselves to change their PIN."""
+    return [asdict(lecturer) for lecturer in service.list_lecturers(db, code)]
+
+
 # --- Semesters ---------------------------------------------------------------------
 
 
-class SemesterRequest(BaseModel):
-    name: Name
-    starts_on: date
-    ends_on: date
-
-    @model_validator(mode="after")
-    def ends_after_it_starts(self) -> Self:
-        if self.ends_on <= self.starts_on:
-            raise ValueError("A Semester must end after it starts")
-        return self
-
-
 def semester_json(s: service.Semester) -> dict[str, object]:
-    return {
-        "id": s.id,
-        "name": s.name,
-        "starts_on": s.starts_on.isoformat(),
-        "ends_on": s.ends_on.isoformat(),
-    }
+    return {**asdict(s), "starts_on": s.starts_on.isoformat(), "ends_on": s.ends_on.isoformat()}
 
 
 @router.get("/semesters")
@@ -97,18 +82,12 @@ def create_semester(body: SemesterRequest, department: HodDepartment, db: Db):
         s = service.create_semester(db, department, body.name, body.starts_on, body.ends_on)
     except service.Duplicate:
         raise HTTPException(
-            409, f"Your Department already has a Semester called {body.name}"
+            409, f"Your Department already has a Semester called {body.name}. Choose another name"
         ) from None
     return semester_json(s)
 
 
 # --- Courses -----------------------------------------------------------------------
-
-
-class CourseRequest(BaseModel):
-    code: CourseCode
-    title: Name
-    level: Level
 
 
 @router.get("/courses")
@@ -122,17 +101,14 @@ def create_course(body: CourseRequest, department: HodDepartment, db: Db):
         c = service.create_course(db, department, body.code, body.title, body.level)
     except service.Duplicate:
         raise HTTPException(
-            409, f"{body.code} already exists. Each course code is used once across NKFI"
+            409,
+            f"{body.code} already exists. Each course code is used once across NKFI:"
+            " check the code, or ask the HOD who owns it",
         ) from None
     return asdict(c)
 
 
 # --- Lecturers ---------------------------------------------------------------------
-
-
-class LecturerRequest(BaseModel):
-    name: Name
-    pin: Pin
 
 
 @router.get("/lecturers")
@@ -151,25 +127,16 @@ def create_lecturer(
         lecturer = service.create_lecturer(db, department, body.name, access.hash_new_pin(body.pin))
     except service.Duplicate:
         raise HTTPException(
-            409, f"Your Department already has a Lecturer called {body.name}"
+            409,
+            f"Your Department already has a Lecturer called {body.name}."
+            " Add a title or middle name to tell them apart",
         ) from None
     return asdict(lecturer)
 
 
-@router.get("/departments/{code}/lecturers", dependencies=[Depends(require_central_pc)])
-def lecturers_of_department(code: str, db: Db):
-    """Names only, so a Lecturer can find themselves to change their PIN."""
-    return [asdict(lecturer) for lecturer in service.list_lecturers(db, code)]
+# --- The Courses a Semester runs -------------------------------------------------------
 
-
-# --- A Semester's Courses and their Lecturers ------------------------------------------
-
-
-class AssignmentRequest(BaseModel):
-    lecturer_id: int
-
-
-NOT_YOURS = "Not found in your Department"
+SEMESTER_COURSE = "/semesters/{semester_id}/courses/{course_id}"
 
 
 @router.get("/semesters/{semester_id}/courses")
@@ -177,7 +144,7 @@ def semester_courses(semester_id: int, department: HodDepartment, db: Db):
     try:
         rows = service.semester_courses(db, department, semester_id)
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return [
         {
             **asdict(row.course),
@@ -188,24 +155,27 @@ def semester_courses(semester_id: int, department: HodDepartment, db: Db):
     ]
 
 
-@router.put("/semesters/{semester_id}/courses/{course_id}/lecturer", status_code=204)
+@router.put(SEMESTER_COURSE, status_code=204)
+def add_course_to_semester(semester_id: int, course_id: int, department: HodDepartment, db: Db):
+    try:
+        service.add_course_to_semester(db, department, semester_id, course_id)
+    except service.NotFound:
+        raise not_found() from None
+    return Response(status_code=204)
+
+
+@router.put(SEMESTER_COURSE + "/lecturer", status_code=204)
 def assign_lecturer(
     semester_id: int, course_id: int, body: AssignmentRequest, department: HodDepartment, db: Db
 ):
     try:
         service.assign_lecturer(db, department, semester_id, course_id, body.lecturer_id)
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return Response(status_code=204)
 
 
 # --- Students ----------------------------------------------------------------------
-
-
-class StudentRequest(BaseModel):
-    matric_number: MatricNumber
-    name: Name
-    level: Level
 
 
 @router.get("/students")
@@ -220,62 +190,69 @@ def create_student(body: StudentRequest, department: HodDepartment, db: Db):
     except service.NoOwnStudents:
         raise HTTPException(
             409,
-            "General Studies has no Students of its own. Each Student's own Department adds them",
+            "General Studies has no Students of its own."
+            " Ask the Student's own Department to add them",
         ) from None
     except service.Duplicate:
         raise HTTPException(
-            409, f"A Student with Matric Number {body.matric_number} already exists"
+            409,
+            f"A Student with Matric Number {body.matric_number} already exists."
+            " Check the number on their school ID card",
         ) from None
     return asdict(student)
 
 
 # --- Course Registrations --------------------------------------------------------------
 
-REGISTRATIONS = "/semesters/{semester_id}/courses/{course_id}/registrations"
+COURSE_REGISTRATIONS = SEMESTER_COURSE + "/registrations"
 
 
-@router.get(REGISTRATIONS)
-def list_registrations(semester_id: int, course_id: int, department: HodDepartment, db: Db):
+@router.get(COURSE_REGISTRATIONS)
+def list_course_registrations(semester_id: int, course_id: int, department: HodDepartment, db: Db):
     try:
-        rows = service.list_registrations(db, department, semester_id, course_id)
+        rows = service.list_course_registrations(db, department, semester_id, course_id)
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return [{**asdict(r.student), "registered_at": r.registered_at.isoformat()} for r in rows]
 
 
-@router.post(REGISTRATIONS + "/prefill")
-def prefill_registrations(
-    semester_id: int, course_id: int, department: HodDepartment, db: Db, clock: Now
+@router.post(COURSE_REGISTRATIONS + "/prefill")
+def prefill_course_registrations(
+    semester_id: int, course_id: int, department: HodDepartment, db: Db, clock: ClockDep
 ):
     try:
-        added = service.prefill_registrations(db, department, semester_id, course_id, clock.now())
+        added = service.prefill_course_registrations(
+            db, department, semester_id, course_id, clock.now()
+        )
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return {"added": added}
 
 
-@router.put(REGISTRATIONS + "/{student_id}", status_code=204)
-def register(
+@router.put(COURSE_REGISTRATIONS + "/{student_id}", status_code=204)
+def add_course_registration(
     semester_id: int,
     course_id: int,
     student_id: int,
     department: HodDepartment,
     db: Db,
-    clock: Now,
+    clock: ClockDep,
 ):
     try:
-        service.register(db, department, semester_id, course_id, student_id, clock.now())
+        service.add_course_registration(
+            db, department, semester_id, course_id, student_id, clock.now()
+        )
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return Response(status_code=204)
 
 
-@router.delete(REGISTRATIONS + "/{student_id}", status_code=204)
-def unregister(
+@router.delete(COURSE_REGISTRATIONS + "/{student_id}", status_code=204)
+def remove_course_registration(
     semester_id: int, course_id: int, student_id: int, department: HodDepartment, db: Db
 ):
     try:
-        service.unregister(db, department, semester_id, course_id, student_id)
+        service.remove_course_registration(db, department, semester_id, course_id, student_id)
     except service.NotFound:
-        raise HTTPException(404, NOT_YOURS) from None
+        raise not_found() from None
     return Response(status_code=204)

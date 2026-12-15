@@ -34,13 +34,14 @@ nkfi-facial-attendance/
 │   ├── app.py                     # create_app(): wires settings, includes every router, serves the UI
 │   ├── deps.py                    # shared FastAPI dependencies: db, clock, face engine, HOD auth
 │   ├── clock.py                   # Clock protocol + SystemClock
+│   ├── fields.py                  # request field types every module shares: Pin, Name
 │   ├── db/
 │   │   ├── database.py            # Database: one SQLite file per machine
 │   │   ├── migrate.py             # applies numbered migrations once each, tracks PRAGMA user_version
 │   │   └── migrations/            # 0001_initial.sql, 0002_directory.sql, …
 │   ├── machine/                   # first-run setup: this computer's role
 │   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6)
-│   ├── directory/                 # Departments, Semesters, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
+│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # (later, #4/#7) the real adapter (ADR-0002)
@@ -69,12 +70,13 @@ nkfi-facial-attendance/
 │       │   └── base.css           # global elements and shared patterns (page, register, buttons)
 │       ├── lib/
 │       │   ├── api.ts             # the only module that calls fetch; one typed function per endpoint
+│       │   ├── courses.ts · dates.ts  # small pure helpers, each with its .test.ts
 │       │   └── notice.svelte.ts   # the shared status line
 │       ├── components/            # reusable pieces: Masthead, Notice, PinField, …
 │       └── views/                 # one component per screen: Setup, Departments, PinEntry, Home, ChangePin, …
 │
 ├── tests/                         # pytest
-│   ├── conftest.py                # client fixtures: fake clock, fake Face Engine, cheap test settings
+│   ├── conftest.py                # client fixtures: fake clock, fake Face Engine, cheap test settings; logged-in HODs
 │   ├── fakes.py                   # FakeClock, FakeFaceEngine
 │   ├── api/test_<module>.py       # one file per module, driven through the HTTP API
 │   └── real_model/                # (later, #4) @pytest.mark.real_model; skipped without test_images/
