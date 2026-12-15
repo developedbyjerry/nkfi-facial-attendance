@@ -75,6 +75,18 @@ body {
     linear-gradient(180deg, var(--margin) 0 50%, var(--blue) 50%) right / 50% 100% no-repeat;
 }
 
+/* The crest sits on a white seal, as on the Institute's own signage. */
+.crest {
+  align-self: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0.2rem;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #fff;
+  margin-right: -0.5rem;
+}
+
 .wordmark {
   display: flex;
   align-items: baseline;
@@ -128,6 +140,26 @@ body {
   margin: clamp(1.5rem, 5vw, 3.5rem) 0 4rem clamp(1.25rem, 5vw, 4rem);
   padding: 0 1.5rem 0 1.75rem;
   border-left: 2px solid var(--margin);
+}
+
+.institute {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  margin: 0 0 2rem;
+}
+
+.institute img {
+  width: 6.5rem;
+  height: auto;
+}
+
+.institute figcaption {
+  max-width: 22rem;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  line-height: 1.35;
+  color: var(--navy);
 }
 
 h1 {
