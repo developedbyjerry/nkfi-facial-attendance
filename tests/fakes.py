@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from nkfi_attendance.face_engine import FaceObservation
+from nkfi_attendance.face.engine import FaceObservation
 
 
 class FakeClock:
     def __init__(self, start: datetime | None = None) -> None:
-        self._now = start or datetime(2027, 1, 11, 8, 0, tzinfo=timezone.utc)
+        self._now = start or datetime(2027, 1, 11, 8, 0, tzinfo=UTC)
 
     def now(self) -> datetime:
         return self._now

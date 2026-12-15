@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 
 from nkfi_attendance.app import create_app
 from nkfi_attendance.deps import get_clock, get_face_engine
 from tests.fakes import FakeClock, FakeFaceEngine
+
+TEST_SCRYPT_COST = 2**4
 
 
 @pytest.fixture
@@ -19,8 +23,10 @@ def face_engine() -> FakeFaceEngine:
 
 
 @pytest.fixture
-def client(tmp_path, clock, face_engine) -> TestClient:
-    app = create_app(data_dir=tmp_path)
+def client(tmp_path, clock, face_engine) -> Iterator[TestClient]:
+    # Cheap PIN hashing and no waiting for the disk keep the suite fast.
+    # test_access covers the production settings once.
+    app = create_app(data_dir=tmp_path, scrypt_cost=TEST_SCRYPT_COST, durable_writes=False)
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine
     with TestClient(app) as c:
@@ -35,6 +41,6 @@ def central_pc(client) -> TestClient:
 
 
 def login(client: TestClient, department: str, pin: str) -> dict[str, str]:
-    r = client.post("/api/sessions", json={"department": department, "pin": pin})
+    r = client.post("/api/logins", json={"department": department, "pin": pin})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}

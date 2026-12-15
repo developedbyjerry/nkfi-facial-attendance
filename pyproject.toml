@@ -13,18 +13,54 @@ dependencies = [
 dev = [
     "pytest>=8",
     "httpx2",
+    "ruff>=0.15",
+    "pyright>=1.1.400",
 ]
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["nkfi_attendance"]
+[tool.setuptools.packages.find]
+include = ["nkfi_attendance*"]
 
 [tool.setuptools.package-data]
-nkfi_attendance = ["static/*"]
+# The built UI (`npm run build` in ui/) and, later, SQL migrations.
+nkfi_attendance = ["static/app/**/*", "db/migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "real_model: runs the real YuNet + SFace models on local photos in test_images/ (never committed)",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["ui"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # import order
+    "B",       # likely bugs
+    "UP",      # modern syntax for Python 3.11
+    "SIM",     # simpler code
+    "S",       # security (bandit)
+    "T20",     # no print() in app code
+]
+# FastAPI's Depends(...) in argument defaults is the framework's own pattern.
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]  # asserts and test PINs are expected in tests
+"nkfi_attendance/__main__.py" = ["T20"]
+
+[tool.pyright]
+include = ["nkfi_attendance", "tests"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"

@@ -30,8 +30,11 @@ CREATE TABLE IF NOT EXISTS hod_logins (
 
 
 class Database:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, durable: bool = True) -> None:
+        """`durable=False` skips waiting for the disk on each commit. Tests only: on the
+        Central PC a power cut could otherwise lose Attendance Marks already shown as saved."""
         self.path = path
+        self.durable = durable
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
@@ -41,6 +44,8 @@ class Database:
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        if not self.durable:
+            conn.execute("PRAGMA synchronous = OFF")
         try:
             with conn:
                 yield conn

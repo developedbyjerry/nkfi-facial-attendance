@@ -1,0 +1,172 @@
+/* Global elements and the patterns shared by several screens. Component styles live in
+   each .svelte file. Paper-register structure: ruled lines, a margin rule, and one box
+   per character as on printed school forms. */
+
+:root {
+  font-family: var(--body);
+  font-size: 100%;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+}
+
+/* ---- The page: a sheet with a margin rule ------------------------ */
+
+.page {
+  max-width: 46rem;
+  margin: clamp(1.5rem, 5vw, 3.5rem) 0 4rem var(--gutter);
+  padding: 0 1.5rem 0 1.75rem;
+  border-left: 2px solid var(--red);
+}
+
+h1 {
+  margin: 0 0 0.5rem;
+  color: var(--navy);
+  font-family: var(--display);
+  font-size: clamp(1.9rem, 3.5vw, 2.5rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.lede {
+  max-width: 34rem;
+  margin: 0 0 2rem;
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+
+/* ---- Register lines ---------------------------------------------- */
+
+.register {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.register li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.register button,
+.register li:not(:has(button)) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: var(--line);
+  padding: 0.75rem 0.25rem;
+  text-align: left;
+}
+
+.register button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.register button:hover {
+  background: var(--green-wash);
+}
+
+.line-name {
+  font-family: var(--display);
+  font-size: 1.35rem;
+}
+
+.line-note {
+  flex-shrink: 0;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.register button .line-note.action {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.register button .line-note.unset {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.upcoming .line-name {
+  color: var(--muted);
+}
+
+/* ---- Buttons ----------------------------------------------------- */
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.7rem 1.3rem;
+  border: 0;
+  border-radius: 3px;
+  background: var(--green);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--green-deep);
+}
+
+/* While a request is on its way, so a second click can't send it twice. */
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--green);
+  font-weight: 500;
+}
+
+button.quiet:hover {
+  background: var(--green-wash);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+/* ---- Small screens and reduced motion ---------------------------- */
+
+@media (max-width: 34rem) {
+  .page {
+    padding-left: 1rem;
+    margin-right: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

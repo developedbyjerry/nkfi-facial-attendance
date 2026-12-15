@@ -7,14 +7,16 @@ import hmac
 import secrets
 from datetime import datetime, timedelta
 
-from nkfi_attendance.db import Database
+from nkfi_attendance.db.database import Database
 
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT = timedelta(minutes=5)
 LOGIN_LIFETIME = timedelta(hours=12)
 
-# scrypt parameters: deliberately slow, so a copied database can't be brute-forced cheaply.
-_SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
+# scrypt cost: deliberately slow, so a copied database can't be brute-forced cheaply.
+# Tests inject a cheap cost. The cost is stored in each hash, so hashes made at
+# any cost still verify.
+DEFAULT_SCRYPT_COST = 2**14
 
 
 class WrongPin(Exception):
@@ -29,17 +31,20 @@ class PinAlreadySet(Exception):
     pass
 
 
-def hash_pin(pin: str) -> str:
+def _scrypt(pin: str, salt: bytes, cost: int) -> bytes:
+    return hashlib.scrypt(pin.encode(), salt=salt, n=cost, r=8, p=1, dklen=32)
+
+
+def hash_pin(pin: str, cost: int = DEFAULT_SCRYPT_COST) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(pin.encode(), salt=salt, **_SCRYPT)
-    return f"scrypt${salt.hex()}${digest.hex()}"
+    return f"scrypt${cost}${salt.hex()}${_scrypt(pin, salt, cost).hex()}"
 
 
 def verify_pin(pin: str, stored: str | None) -> bool:
     if not stored:
         return False
-    _, salt_hex, digest_hex = stored.split("$")
-    digest = hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt_hex), **_SCRYPT)
+    _, cost, salt_hex, digest_hex = stored.split("$")
+    digest = _scrypt(pin, bytes.fromhex(salt_hex), int(cost))
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
@@ -48,15 +53,21 @@ def _token_hash(token: str) -> str:
 
 
 class Access:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, scrypt_cost: int = DEFAULT_SCRYPT_COST) -> None:
         self.db = db
+        self.scrypt_cost = scrypt_cost
 
     def set_initial_pin(self, department: str, pin: str) -> None:
         with self.db.connect() as conn:
-            row = conn.execute("SELECT pin_hash FROM departments WHERE code = ?", (department,)).fetchone()
+            row = conn.execute(
+                "SELECT pin_hash FROM departments WHERE code = ?", (department,)
+            ).fetchone()
             if row["pin_hash"]:
                 raise PinAlreadySet
-            conn.execute("UPDATE departments SET pin_hash = ? WHERE code = ?", (hash_pin(pin), department))
+            conn.execute(
+                "UPDATE departments SET pin_hash = ? WHERE code = ?",
+                (hash_pin(pin, self.scrypt_cost), department),
+            )
 
     def check_pin(self, department: str, pin: str, now: datetime) -> None:
         """Raise LockedOut or WrongPin unless `pin` is the department's HOD PIN."""
@@ -69,7 +80,8 @@ class Access:
                 raise LockedOut
             if verify_pin(pin, row["pin_hash"]):
                 conn.execute(
-                    "UPDATE departments SET failed_attempts = 0, locked_until = NULL WHERE code = ?",
+                    "UPDATE departments SET failed_attempts = 0, locked_until = NULL"
+                    " WHERE code = ?",
                     (department,),
                 )
                 return
@@ -81,7 +93,8 @@ class Access:
                 )
             else:
                 conn.execute(
-                    "UPDATE departments SET failed_attempts = ? WHERE code = ?", (failed, department)
+                    "UPDATE departments SET failed_attempts = ? WHERE code = ?",
+                    (failed, department),
                 )
         raise WrongPin
 
@@ -110,11 +123,16 @@ class Access:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM hod_logins WHERE token_hash = ?", (_token_hash(token),))
 
-    def change_pin(self, department: str, current_pin: str, new_pin: str, keep_token: str, now: datetime) -> None:
+    def change_pin(
+        self, department: str, current_pin: str, new_pin: str, keep_token: str, now: datetime
+    ) -> None:
         """Change the HOD PIN and end every other login for the department."""
         self.check_pin(department, current_pin, now)
         with self.db.connect() as conn:
-            conn.execute("UPDATE departments SET pin_hash = ? WHERE code = ?", (hash_pin(new_pin), department))
+            conn.execute(
+                "UPDATE departments SET pin_hash = ? WHERE code = ?",
+                (hash_pin(new_pin, self.scrypt_cost), department),
+            )
             conn.execute(
                 "DELETE FROM hod_logins WHERE department = ? AND token_hash != ?",
                 (department, _token_hash(keep_token)),

@@ -5,12 +5,11 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from nkfi_attendance.access import Access
+from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
-from nkfi_attendance.db import Database
-from nkfi_attendance.face_engine import FaceEngine
-
-CENTRAL_PC = "central_pc"
+from nkfi_attendance.db.database import Database
+from nkfi_attendance.face.engine import FaceEngine
+from nkfi_attendance.machine import service as machine
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -27,18 +26,16 @@ def get_db(request: Request) -> Database:
     return request.app.state.db
 
 
-def get_access(db: Database = Depends(get_db)) -> Access:
-    return Access(db)
+def get_access(request: Request, db: Database = Depends(get_db)) -> Access:
+    return Access(db, scrypt_cost=request.app.state.scrypt_cost)
 
 
 def get_role(db: Database = Depends(get_db)) -> str | None:
-    with db.connect() as conn:
-        row = conn.execute("SELECT value FROM machine WHERE key = 'role'").fetchone()
-    return row["value"] if row else None
+    return machine.get_role(db)
 
 
 def require_central_pc(role: str | None = Depends(get_role)) -> None:
-    if role != CENTRAL_PC:
+    if role != machine.CENTRAL_PC:
         raise HTTPException(409, "This machine has not been set up as the Central PC")
 
 

@@ -1,0 +1,37 @@
+/*
+  Design tokens for the Nigeria-Korea Friendship Institute's attendance register.
+  Identity: the crest's navy shield, and the two flags it carries side by side,
+  drawn as one friendship band under the masthead. Fonts are the ones every
+  Windows PC already has, because the app runs offline.
+  Components use these variables; no other file sets a colour or font family.
+*/
+
+:root {
+  /* Paper */
+  --paper: #f3f4f7;
+  --sheet: #fcfcfd;
+  --ink: #161a2e;
+  --muted: #565c70;
+  --rule: #cfd3de;
+
+  /* NKFI and the two flags */
+  --navy: #2b2a7a; /* the crest's shield and NKFI's website */
+  --navy-deep: #1f1e5c;
+  --on-navy-muted: #c9c8ec;
+  --green: #00794a; /* Nigerian flag green, deepened for white text */
+  --green-deep: #00603b;
+  --green-wash: #e2f1ea;
+  --red: #c8283a; /* taegeuk red: the register's margin rule, and errors */
+  --red-wash: #fae6e8;
+  --red-ink: #7d1f19;
+  --blue: #0047a0; /* taegeuk blue */
+
+  /* Type */
+  --display: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+  --body: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --hangul: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+
+  /* Layout */
+  --line: 3.25rem; /* height of one register line */
+  --gutter: clamp(1.25rem, 5vw, 4rem);
+}

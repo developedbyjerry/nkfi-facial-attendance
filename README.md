@@ -7,23 +7,31 @@ Offline-first facial attendance for NKFI's National Diploma programmes. A Centra
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - The v1 spec and its tickets: [GitHub issue #2](https://github.com/developedbyjerry/nkfi-facial-attendance/issues/2)
 
+- The folder layout and which ticket builds what: [`plan.md`](plan.md)
+- Coding conventions: [`CLAUDE.md`](CLAUDE.md)
+
 ## Running it (developer copy)
 
-You need Python 3.11 or newer on Windows.
+You need Windows with Python 3.11 (`py -3.11`) and Node.js 22. Node is only for building the screens: the finished app doesn't need it.
 
 ```powershell
-python -m venv .venv
+py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
+cd ui; npm ci; npm run build; cd ..
 ```
 
 Then double-click `start_app.bat`. It starts the app on `http://127.0.0.1:8765/` and opens it in your browser. Attendance data is kept in the `data` folder next to `start_app.bat`, which is never committed.
 
-The release zip, with Python bundled so nothing needs installing, comes later (issue #18).
+To work on the screens with instant reload, keep the app running and run `npm run dev` in `ui`, then open the address it prints. API calls go through to the app on port 8765.
 
-## Tests
+The release zip, with Python and the built screens bundled so nothing needs installing, comes later (issue #18).
+
+## Checks
 
 ```powershell
+.venv\Scripts\ruff format . ; .venv\Scripts\ruff check . ; .venv\Scripts\pyright
 .venv\Scripts\python -m pytest -q
+cd ui; npm run format:check; npm run lint; npm run check; npm test
 ```
 
-Tests drive the app's HTTP API in-process, with a fake Face Engine and a fake clock swapped in through FastAPI dependency overrides. They need no webcam and no model files. CI runs them on every pull request.
+Python tests drive the app's HTTP API in-process, with a fake Face Engine and a fake clock swapped in through FastAPI dependency overrides. They need no webcam and no model files. UI tests run components in a simulated browser. CI runs all of these on every pull request.
