@@ -119,8 +119,7 @@ def test_hod_changes_pin(central_pc):
     )
     assert r.status_code == 204
     assert (
-        central_pc.post("/api/logins", json={"department": "CS", "pin": "4821"}).status_code
-        == 401
+        central_pc.post("/api/logins", json={"department": "CS", "pin": "4821"}).status_code == 401
     )
     login(central_pc, "CS", "9034")
 
