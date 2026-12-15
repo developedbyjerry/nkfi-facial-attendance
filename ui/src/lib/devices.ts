@@ -33,3 +33,29 @@ export function saveFile(name: string, data: Blob): void {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What the HOD reads after saving a Capture Pack: a warning if it holds no Courses. */
+export function packSavedMessage(pack: {
+  name: string;
+  lecturer: string;
+  version: number;
+  courses: number;
+  students: number;
+}): { text: string; kind: "ok" | "error" } {
+  const which = `Capture Pack ${pack.version} for ${pack.name}`;
+  if (pack.courses === 0) {
+    return {
+      text:
+        `${which} holds no Courses, so it can't open a Class Session.` +
+        ` Under Semesters, give ${pack.lecturer} a Course in a Semester that hasn't ended,` +
+        " register its Students, then save a new Capture Pack.",
+      kind: "error",
+    };
+  }
+  return {
+    text: `${which} saved, with ${count(pack.courses, "Course")} and ${count(pack.students, "Student")}. Copy it to USB and load it on the laptop.`,
+    kind: "ok",
+  };
+}

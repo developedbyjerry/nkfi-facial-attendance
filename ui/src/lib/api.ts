@@ -272,9 +272,16 @@ export const registerCaptureDevice = (lecturerId: number, name: string) =>
 export const revokeCaptureDevice = (deviceId: number) =>
   api<null>("POST", `/api/capture-devices/${deviceId}/revoke`);
 
-export async function buildCapturePack(deviceId: number): Promise<Blob> {
+/** A new Capture Pack's file, and how many Courses and Students it holds. */
+export type BuiltPack = { file: Blob; courses: number; students: number };
+
+export async function buildCapturePack(deviceId: number): Promise<BuiltPack> {
   const res = await request("POST", `/api/capture-devices/${deviceId}/capture-packs`);
-  return res.blob();
+  return {
+    file: await res.blob(),
+    courses: Number(res.headers.get("X-Capture-Pack-Courses") ?? 0),
+    students: Number(res.headers.get("X-Capture-Pack-Students") ?? 0),
+  };
 }
 
 // On the Capture Device itself.

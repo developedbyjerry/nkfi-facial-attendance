@@ -125,4 +125,21 @@ describe("CaptureDevice", () => {
     expect(await screen.findByText(/None of Dr Chinedu Okafor's Courses runs today/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open Class Session" })).toBeNull();
   });
+
+  it("says plainly when the loaded Capture Pack holds no Courses, and what to do", async () => {
+    centralPcAnswers(
+      [
+        200,
+        { ...OKAFORS_LAPTOP, capture_pack: { ...PACK, courses: [], students: 0, enrolled: 0 } },
+      ],
+      [200, []],
+    );
+    render(CaptureDevice, { onOpen: vi.fn() });
+
+    expect(
+      await screen.findByText(/This Capture Pack holds no Courses for Dr Chinedu Okafor/),
+    ).toBeTruthy();
+    expect(screen.getByText(/saves a new Capture Pack/)).toBeTruthy();
+    expect(screen.queryByText(/runs today/)).toBeNull();
+  });
 });

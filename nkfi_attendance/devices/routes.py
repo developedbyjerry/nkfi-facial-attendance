@@ -122,11 +122,14 @@ def build_pack(
             " more Capture Packs. Register the laptop again to give it a new Device Key",
         ) from None
     return Response(
-        pack,
+        pack.content,
         status_code=201,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="capture-pack-{device_id}.nkfipack"'
+            "Content-Disposition": f'attachment; filename="capture-pack-{device_id}.nkfipack"',
+            # What the pack holds, so the screen can say plainly when it holds no Courses.
+            "X-Capture-Pack-Courses": str(pack.courses),
+            "X-Capture-Pack-Students": str(pack.students),
         },
     )
 
