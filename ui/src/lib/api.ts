@@ -344,6 +344,7 @@ export type ScanResult =
 
 /** Where the Liveness Check stands: face the camera, turn the head, face it again. */
 export type LivenessStep = "face_camera" | "turn_head" | "face_back";
+export type LivenessFailure = "timed_out" | "face_changed";
 
 export type Scan = {
   result: ScanResult;
@@ -351,7 +352,7 @@ export type Scan = {
   present: number;
   expected: number;
   /** Set while the Liveness Check is under way, or has just failed and starts again. */
-  liveness: { step: LivenessStep; failure: "timed_out" | "face_changed" | null } | null;
+  liveness: { step: LivenessStep; failure: LivenessFailure | null } | null;
 };
 
 /** The Courses this laptop's Lecturer can open a Class Session for today. */

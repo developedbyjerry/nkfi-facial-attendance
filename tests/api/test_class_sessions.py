@@ -413,10 +413,41 @@ def test_a_face_swapped_mid_turn_is_not_marked(capture_device, lecture):
     assert scan(capture_device, session, "ibrahim-at-camera")["liveness"]["step"] == "turn_head"
 
 
+def test_a_turned_face_need_not_look_like_the_front_of_it(capture_device, lecture, face_engine):
+    """Face vectors drift as a head turns, so identity is compared only facing the camera."""
+    session = opened(capture_device, lecture)
+    face_engine.script("ngozi-in-profile", face(0.2, 0.5, 0.8, 0.0, yaw=50))  # 0.26 alike
+    scan(capture_device, session, "ngozi-at-camera")
+
+    assert scan(capture_device, session, "ngozi-in-profile")["liveness"]["step"] == "face_back"
+    assert scan(capture_device, session, "ngozi-at-camera")["result"] == "marked"
+
+
+def test_the_next_student_starts_afresh_when_the_last_one_walked_away_mid_check(
+    capture_device, lecture, clock
+):
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    scan(capture_device, session, "ngozi-turned")
+    clock.advance(seconds=1)
+    scan(capture_device, session, "empty-hall")
+    clock.advance(seconds=2)
+
+    next_student = scan(capture_device, session, "ibrahim-at-camera")
+
+    assert (next_student["result"], next_student["liveness"]) == (
+        "checking_liveness",
+        {"step": "turn_head", "failure": None},
+    )
+
+
 def test_a_turn_that_takes_too_long_is_not_marked(capture_device, lecture, clock):
     session = opened(capture_device, lecture)
     scan(capture_device, session, "ngozi-at-camera")
-    clock.advance(seconds=9)
+    for _ in range(8):  # turning slowly, never far enough, for the whole 8 seconds
+        clock.advance(seconds=1)
+        scan(capture_device, session, "ngozi-half-turned")
+    clock.advance(seconds=1)
 
     late = scan(capture_device, session, "ngozi-turned")
 
@@ -434,7 +465,7 @@ def test_two_faces_start_the_check_again(capture_device, lecture):
     assert scan(capture_device, session, "ngozi-at-camera")["liveness"]["step"] == "turn_head"
 
 
-def test_liveness_thresholds_and_time_limit_are_settings(
+def test_a_capture_device_can_ask_for_a_wider_turn_and_allow_longer_for_it(
     tmp_path, clock, face_engine, capture_device, lecture
 ):
     """A Capture Device that wants a wider turn, and allows longer for it."""
@@ -442,7 +473,9 @@ def test_liveness_thresholds_and_time_limit_are_settings(
     with machine(tmp_path / "capture-device", clock, face_engine, liveness_rules=rules) as strict:
         session = opened(strict, lecture)
         scan(strict, session, "ngozi-at-camera")
-        clock.advance(seconds=12)
+        for _ in range(12):
+            clock.advance(seconds=1)
+            scan(strict, session, "ngozi-half-turned")
 
         assert scan(strict, session, "ngozi-turned")["liveness"]["step"] == "turn_head"  # 35° < 40°
 

@@ -24,7 +24,7 @@
   // A pause between frames keeps the laptop free for the preview, and the queue still moves.
   // A shorter one during a Liveness Check catches the head at the height of its turn.
   const BETWEEN_FRAMES_MS = 300;
-  const DURING_CHECK_MS = 80;
+  const DURING_LIVENESS_CHECK_MS = 80;
   const AFTER_ERROR_MS = 2000;
 
   // svelte-ignore state_referenced_locally
@@ -54,7 +54,7 @@
 
   async function scanUntilStopped(): Promise<void> {
     while (running && session.closed_at === null) {
-      let checking = false;
+      let livenessUnderway = false;
       const frame = await camera?.frame();
       if (frame && running) {
         try {
@@ -66,14 +66,14 @@
           session.present = scan.present;
           session.expected = scan.expected;
           latest = scanNotice(scan) ?? latest;
-          checking = scan.result === "checking_liveness";
+          livenessUnderway = scan.result === "checking_liveness";
         } catch (error) {
           say(errorText(error), "error");
           if (error instanceof ApiError && error.status === 409) return; // closed elsewhere
           await pause(AFTER_ERROR_MS);
         }
       }
-      await pause(checking ? DURING_CHECK_MS : BETWEEN_FRAMES_MS);
+      await pause(livenessUnderway ? DURING_LIVENESS_CHECK_MS : BETWEEN_FRAMES_MS);
     }
   }
 

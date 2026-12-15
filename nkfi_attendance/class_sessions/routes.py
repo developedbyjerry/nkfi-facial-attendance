@@ -184,7 +184,14 @@ async def scan(
 
 
 @router.post("/class-sessions/{session_id}/close")
-def close(session_id: int, db: Db, pack: Pack, clock: ClockDep):
+def close(
+    session_id: int,
+    db: Db,
+    pack: Pack,
+    clock: ClockDep,
+    liveness: Annotated[LivenessChecks, Depends(get_liveness_checks)],
+):
+    liveness.forget(session_id)
     try:
         return session_json(service.close(db, pack, session_id, clock.now()))
     except service.NotFound:

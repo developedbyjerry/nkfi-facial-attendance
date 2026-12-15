@@ -116,7 +116,9 @@ def _passes_liveness(engine: YuNetSFace, frames: list[Path]) -> bool:
     now = datetime(2027, 1, 11, 8, tzinfo=UTC)
     for path in frames:
         face = engine.observe(path.read_bytes())
-        if face.found and face.faces == 1 and checks.observe(1, face, now).passed:
+        if face.found and face.faces > 1:
+            checks.forget(1)  # as scanning does
+        elif face.found and checks.observe(1, face, now).passed:
             return True
         now += timedelta(seconds=0.1)
     return False
