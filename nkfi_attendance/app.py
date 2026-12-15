@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from nkfi_attendance.access.routes import router as access_router
 from nkfi_attendance.access.service import DEFAULT_SCRYPT_COST
@@ -37,6 +39,20 @@ UI_NOT_BUILT = """<!doctype html>
 </body></html>"""
 
 
+class BuiltUi(StaticFiles):
+    """The built UI. index.html names the bundle of the day, so the browser checks it on
+    every visit and an upgraded app shows at once; the bundles are named by their content,
+    so they are kept for good."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if Path(path).parts[:1] == ("assets",):  # a Windows path here, so not "assets/"
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(
     data_dir: Path,
     clock: Clock | None = None,
@@ -47,6 +63,7 @@ def create_app(
     key_store: KeyStore | None = None,
     match_rules: MatchRules | None = None,
     liveness_rules: LivenessRules | None = None,
+    ui_dir: Path = UI_DIR,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
@@ -71,8 +88,8 @@ def create_app(
     app.include_router(class_sessions_router)
 
     # Registered last, so every /api route above takes precedence.
-    if (UI_DIR / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")
+    if (ui_dir / "index.html").is_file():
+        app.mount("/", BuiltUi(directory=ui_dir, html=True), name="ui")
     else:
 
         @app.get("/", include_in_schema=False)
