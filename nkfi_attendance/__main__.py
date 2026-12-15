@@ -1,6 +1,6 @@
 """Start the app on localhost and open it in the default browser.
 
-    python -m nkfi_attendance [--data-dir DIR] [--port PORT] [--no-browser]
+python -m nkfi_attendance [--data-dir DIR] [--port PORT] [--no-browser]
 """
 
 from __future__ import annotations
@@ -19,7 +19,9 @@ HOST = "127.0.0.1"  # localhost only: nothing on the network can reach the app
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="nkfi_attendance")
-    parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where the database lives")
+    parser.add_argument(
+        "--data-dir", type=Path, default=Path("data"), help="where the database lives"
+    )
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()

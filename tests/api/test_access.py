@@ -76,7 +76,7 @@ def test_hod_sets_initial_pin_and_logs_in(central_pc):
 def test_each_department_has_its_own_pin(central_pc):
     central_pc.put("/api/departments/CS/pin", json={"pin": "1111"})
     central_pc.put("/api/departments/EE/pin", json={"pin": "2222"})
-    r = central_pc.post("/api/sessions", json={"department": "EE", "pin": "1111"})
+    r = central_pc.post("/api/logins", json={"department": "EE", "pin": "1111"})
     assert r.status_code == 401
     login(central_pc, "EE", "2222")
 
@@ -96,12 +96,12 @@ def test_pin_must_be_four_digits(central_pc):
 
 def test_wrong_pin_is_refused(central_pc):
     central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
-    r = central_pc.post("/api/sessions", json={"department": "CS", "pin": "4822"})
+    r = central_pc.post("/api/logins", json={"department": "CS", "pin": "4822"})
     assert r.status_code == 401
 
 
 def test_login_to_department_without_pin_is_refused(central_pc):
-    r = central_pc.post("/api/sessions", json={"department": "CS", "pin": "0000"})
+    r = central_pc.post("/api/logins", json={"department": "CS", "pin": "0000"})
     assert r.status_code == 401
 
 
@@ -118,7 +118,10 @@ def test_hod_changes_pin(central_pc):
         headers=headers,
     )
     assert r.status_code == 204
-    assert central_pc.post("/api/sessions", json={"department": "CS", "pin": "4821"}).status_code == 401
+    assert (
+        central_pc.post("/api/logins", json={"department": "CS", "pin": "4821"}).status_code
+        == 401
+    )
     login(central_pc, "CS", "9034")
 
 
@@ -153,8 +156,8 @@ def test_pin_is_never_returned_or_stored_in_plain_text(central_pc, tmp_path):
 def test_repeated_wrong_pins_lock_the_department_for_a_while(central_pc, clock):
     central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
     for _ in range(5):
-        central_pc.post("/api/sessions", json={"department": "CS", "pin": "0000"})
-    r = central_pc.post("/api/sessions", json={"department": "CS", "pin": "4821"})
+        central_pc.post("/api/logins", json={"department": "CS", "pin": "0000"})
+    r = central_pc.post("/api/logins", json={"department": "CS", "pin": "4821"})
     assert r.status_code == 429
     clock.advance(minutes=5)
     login(central_pc, "CS", "4821")
@@ -164,7 +167,7 @@ def test_lockout_is_per_department(central_pc):
     central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
     central_pc.put("/api/departments/EE/pin", json={"pin": "2222"})
     for _ in range(5):
-        central_pc.post("/api/sessions", json={"department": "CS", "pin": "0000"})
+        central_pc.post("/api/logins", json={"department": "CS", "pin": "0000"})
     login(central_pc, "EE", "2222")
 
 
@@ -206,7 +209,7 @@ def test_department_data_needs_login(central_pc):
 def test_logout_ends_the_login(central_pc):
     central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
     headers = login(central_pc, "CS", "4821")
-    assert central_pc.delete("/api/sessions", headers=headers).status_code == 204
+    assert central_pc.delete("/api/logins", headers=headers).status_code == 204
     assert central_pc.get("/api/me", headers=headers).status_code == 401
 
 
@@ -238,6 +241,17 @@ def test_changing_pin_ends_other_logins(central_pc):
 def test_health_reports_the_injected_face_engine(client):
     r = client.get("/api/health")
     assert r.json() == {"status": "ok", "face_engine": "fake-1"}
+
+
+def test_production_pin_hashing_round_trips(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from nkfi_attendance.app import create_app
+
+    with TestClient(create_app(data_dir=tmp_path)) as c:
+        c.post("/api/setup", json={"role": "central_pc"})
+        c.put("/api/departments/CS/pin", json={"pin": "4821"})
+        login(c, "CS", "4821")
 
 
 def test_ui_shell_is_served(client):
