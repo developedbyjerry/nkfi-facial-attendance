@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, hodToken, logIn, logOut, setInitialPin } from "./api";
+import {
+  ApiError,
+  createCourse,
+  createSemester,
+  hodToken,
+  logIn,
+  logOut,
+  setInitialPin,
+} from "./api";
 
 function respond(status: number, body?: unknown) {
   return vi.fn(
@@ -27,6 +35,30 @@ describe("api", () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).message).toBe("A PIN is exactly 4 digits. Check it and try again.");
+  });
+
+  it("shows the Central PC's own reason for a refused form", async () => {
+    vi.stubGlobal(
+      "fetch",
+      respond(422, {
+        detail: [{ loc: ["body"], msg: "Value error, A Semester must end after it starts" }],
+      }),
+    );
+
+    await expect(
+      createSemester({ name: "First", starts_on: "2026-10-05", ends_on: "2026-10-01" }),
+    ).rejects.toThrow(/^A Semester must end after it starts$/);
+  });
+
+  it("explains how a course code should look", async () => {
+    vi.stubGlobal(
+      "fetch",
+      respond(422, { detail: [{ loc: ["body", "code"], msg: "String should match pattern" }] }),
+    );
+
+    await expect(createCourse({ code: "111", title: "Intro", level: "ND I" })).rejects.toThrow(
+      "A course code looks like COM 111",
+    );
   });
 
   it("keeps the login token for this tab and sends it with later requests", async () => {

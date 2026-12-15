@@ -1,0 +1,57 @@
+"""The Directory's request bodies: what the HTTP API accepts."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Self
+
+from pydantic import BaseModel, StringConstraints, model_validator
+
+from nkfi_attendance.directory.service import Level
+from nkfi_attendance.fields import Name, Pin
+
+CourseCode = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{2,5} ?\d{3}[A-Za-z]?$"
+    ),
+]
+"""A course code such as COM 111: letters, an optional space, three digits. Stored in capitals."""
+
+MatricNumber = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=3, max_length=40)
+]
+"""A Matric Number such as ND/CS/24/004. Stored in capitals."""
+
+
+class SemesterRequest(BaseModel):
+    name: Name
+    starts_on: date
+    ends_on: date
+
+    @model_validator(mode="after")
+    def ends_after_it_starts(self) -> Self:
+        if self.ends_on <= self.starts_on:
+            raise ValueError("A Semester must end after it starts. Check the two dates")
+        return self
+
+
+class CourseRequest(BaseModel):
+    code: CourseCode
+    title: Name
+    level: Level
+
+
+class LecturerRequest(BaseModel):
+    name: Name
+    pin: Pin
+
+
+class AssignmentRequest(BaseModel):
+    lecturer_id: int
+
+
+class StudentRequest(BaseModel):
+    matric_number: MatricNumber
+    name: Name
+    level: Level

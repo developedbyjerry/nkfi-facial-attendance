@@ -20,7 +20,8 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 - Full type hints and `from __future__ import annotations` in every module.
 - `service.py` holds domain logic and SQL and raises domain exceptions (`WrongPin`, `UnknownDepartment`). `routes.py` turns them into HTTP status codes with a fix-it message: `raise HTTPException(409, "…") from None`.
 - Domain values are frozen dataclasses. Pydantic models appear only in `routes.py`/`models.py`, at the HTTP edge.
-- SQL is plain `sqlite3` with `?` parameters, inside the owning module's `service.py`. Each connection is a `with db.connect()` transaction. From #6 on, schema changes go in a new numbered migration file.
+- SQL is plain `sqlite3` with `?` parameters, inside the owning module's `service.py`. Each connection is a `with db.connect()` transaction. Schema changes go in a new numbered file in `db/migrations/`, and a migration that has shipped is never edited: Central PCs upgrade in place.
+- Records outside the HOD's Department answer 404, as if they don't exist. General Studies is the one exception: it sees and registers every Department's Students.
 - Time comes from the injected `Clock` (`clock.now()`), so tests can move it. Times are stored as ISO-8601 UTC strings.
 - Anything slow or environmental is injected through `create_app(...)` or a `deps.py` dependency, never global: the clock, the Face Engine, the scrypt cost, durable writes.
 - Secrets: salted scrypt hashes, `hmac.compare_digest`, `secrets.token_urlsafe`. Store only a hash of a login token.
@@ -31,7 +32,7 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 - Python tests drive the HTTP API through `TestClient` with the `client`/`central_pc` fixtures. Swap in fakes (`FakeClock`, `FakeFaceEngine`) rather than mocks. One file per module, `tests/api/test_<module>.py`.
 - A test name states the behaviour in domain words: `test_repeated_wrong_pins_lock_the_department_for_a_while`.
 - Every acceptance criterion in the ticket has a test.
-- The suite stays tight, about 10 s. The fixtures use a cheap scrypt cost and skip disk syncs, and one test covers the production settings. New slow dependencies get the same treatment.
+- The suite stays tight, a fraction of a second per test. The fixtures use a cheap scrypt cost and skip disk syncs, and one test covers the production settings. New slow dependencies get the same treatment.
 - Real-model tests carry `@pytest.mark.real_model` and skip when `test_images/` is missing. CI never runs them.
 - UI tests (Vitest and Testing Library) sit next to the file they test (`PinField.test.ts`) and check what the HOD sees and types.
 

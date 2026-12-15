@@ -111,6 +111,115 @@ h1 {
   color: var(--muted);
 }
 
+/* A register line that holds its own small action, such as "Remove". */
+.register li.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--line);
+  padding: 0.5rem 0.25rem;
+}
+
+.register li.row button {
+  display: inline-block;
+  width: auto;
+  min-height: 0;
+  padding: 0.4rem 0.8rem;
+  border-radius: 3px;
+  color: var(--green);
+  font-weight: 500;
+}
+
+.register li.row button:hover {
+  background: var(--green-wash);
+}
+
+.line-detail {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+/* An empty register says what to do next. */
+.empty {
+  margin: 0;
+  padding: 1rem 0.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+}
+
+h2 {
+  margin: 0;
+  color: var(--navy);
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+/* ---- Entries: the form that writes one more line into a register ---- */
+
+.entry {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  align-items: end;
+  gap: 1rem 1.25rem;
+  margin: 2.5rem 0 0;
+  padding: 1.25rem 0 0;
+  border-top: 2px solid var(--ink);
+}
+
+.entry h2,
+.entry .hint {
+  grid-column: 1 / -1;
+}
+
+.entry .actions {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0;
+}
+
+/* Fill-in-the-blank fields, as on a printed form. */
+.field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  min-width: 0;
+  padding: 0.55rem 0.6rem;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: none;
+  border-bottom-color: var(--green);
+  box-shadow: 0 2px 0 var(--green);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+/* "Back to …": leaves the screen without changing anything. */
+.back {
+  margin: 0 0 1rem -1.3rem;
+}
+
 /* ---- Buttons ----------------------------------------------------- */
 
 button {
@@ -169,4 +278,14 @@ button.quiet:hover {
   * {
     transition: none !important;
   }
+}
+
+/* Read by screen readers, not shown: for a control whose purpose its row makes plain. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

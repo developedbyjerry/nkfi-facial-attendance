@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel
 
 from nkfi_attendance.access.service import Access, LockedOut, PinAlreadySet, WrongPin
 from nkfi_attendance.clock import Clock
@@ -18,10 +16,9 @@ from nkfi_attendance.deps import (
     require_central_pc,
 )
 from nkfi_attendance.directory import service as directory
+from nkfi_attendance.fields import Pin
 
 router = APIRouter(prefix="/api", tags=["access"])
-
-Pin = Annotated[str, StringConstraints(pattern=r"^\d{4}$")]
 
 TOO_MANY = "Too many wrong PINs. Try again in a few minutes"
 
@@ -107,3 +104,30 @@ def log_out(
 def me(code: str = Depends(current_department), db: Database = Depends(get_db)):
     d = directory.get_department(db, code)
     return {"department": {"code": d.code, "name": d.name}}
+
+
+class LecturerPinChangeRequest(BaseModel):
+    current_pin: str
+    new_pin: Pin
+
+
+@router.post(
+    "/lecturers/{lecturer_id}/pin/change",
+    status_code=204,
+    dependencies=[Depends(require_central_pc)],
+)
+def change_lecturer_pin(
+    lecturer_id: int,
+    body: LecturerPinChangeRequest,
+    access: Access = Depends(get_access),
+    clock: Clock = Depends(get_clock),
+):
+    try:
+        access.change_lecturer_pin(lecturer_id, body.current_pin, body.new_pin, clock.now())
+    except LockedOut:
+        raise HTTPException(429, TOO_MANY) from None
+    except WrongPin:
+        raise HTTPException(
+            401, "That Lecturer PIN is wrong. Check it and try again, or ask your HOD"
+        ) from None
+    return Response(status_code=204)

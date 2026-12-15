@@ -10,13 +10,22 @@
     hodToken,
     logOut,
     whoAmI,
+    type Course,
     type Department,
     type DepartmentRef,
+    type Semester,
   } from "./lib/api";
   import { say } from "./lib/notice.svelte";
   import ChangePin from "./views/ChangePin.svelte";
   import Departments from "./views/Departments.svelte";
-  import Home from "./views/Home.svelte";
+  import Courses from "./views/Courses.svelte";
+  import Home, { type Section } from "./views/Home.svelte";
+  import LecturerPin from "./views/LecturerPin.svelte";
+  import Lecturers from "./views/Lecturers.svelte";
+  import Registrations from "./views/Registrations.svelte";
+  import SemesterCourses from "./views/SemesterCourses.svelte";
+  import Semesters from "./views/Semesters.svelte";
+  import Students from "./views/Students.svelte";
   import PinEntry from "./views/PinEntry.svelte";
   import Setup from "./views/Setup.svelte";
 
@@ -24,11 +33,17 @@
     | { name: "loading" }
     | { name: "setup" }
     | { name: "departments" }
-    | { name: "pin"; department: Department }
+    | { name: "pin"; chosen: Department } // chosen, not logged in yet
+    | { name: "lecturer-pin" }
     | { name: "home"; department: DepartmentRef }
-    | { name: "change-pin"; department: DepartmentRef };
+    | { name: "change-pin"; department: DepartmentRef }
+    | { name: Section; department: DepartmentRef }
+    | { name: "semester"; department: DepartmentRef; semester: Semester }
+    | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course };
 
   let screen = $state<Screen>({ name: "loading" });
+  /** Every screen that has a department in it belongs to a logged-in HOD. */
+  const loggedIn = $derived("department" in screen);
 
   async function start(): Promise<void> {
     const setup = await getSetup();
@@ -52,10 +67,14 @@
     start().catch((error: unknown) => say(errorText(error), "error"));
   });
 
-  function changePin(): void {
-    if (screen.name !== "home") return;
+  /** Move to another screen, clearing the last screen's message. */
+  function go(next: Screen): void {
     say("");
-    screen = { name: "change-pin", department: screen.department };
+    screen = next;
+  }
+
+  function changePin(): void {
+    if ("department" in screen) go({ name: "change-pin", department: screen.department });
   }
 
   async function logOutHod(): Promise<void> {
@@ -65,11 +84,7 @@
   }
 </script>
 
-<Masthead
-  loggedIn={screen.name === "home" || screen.name === "change-pin"}
-  onChangePin={changePin}
-  onLogOut={logOutHod}
-/>
+<Masthead {loggedIn} onChangePin={changePin} onLogOut={logOutHod} />
 
 <main class="page">
   <Notice />
@@ -77,31 +92,54 @@
     <Setup onDone={() => (screen = { name: "departments" })} />
   {:else if screen.name === "departments"}
     <Departments
-      onChoose={(department) => {
-        say("");
-        screen = { name: "pin", department };
-      }}
+      onChoose={(chosen) => go({ name: "pin", chosen })}
+      onLecturerPin={() => go({ name: "lecturer-pin" })}
     />
+  {:else if screen.name === "lecturer-pin"}
+    <LecturerPin onDone={() => (screen = { name: "departments" })} />
   {:else if screen.name === "pin"}
     <PinEntry
-      department={screen.department}
+      department={screen.chosen}
       onLoggedIn={(department) => (screen = { name: "home", department })}
-      onBack={() => {
-        say("");
-        screen = { name: "departments" };
-      }}
+      onBack={() => go({ name: "departments" })}
     />
-  {:else if screen.name === "home"}
-    <Home department={screen.department} />
-  {:else if screen.name === "change-pin"}
+  {:else if "department" in screen}
     {@const department = screen.department}
-    <ChangePin
-      {department}
-      onDone={() => (screen = { name: "home", department })}
-      onCancel={() => {
-        say("");
-        screen = { name: "home", department };
-      }}
-    />
+    {@const home = () => go({ name: "home", department })}
+    {#if screen.name === "home"}
+      <Home {department} onOpen={(section) => go({ name: section, department })} />
+    {:else if screen.name === "change-pin"}
+      <ChangePin
+        {department}
+        onDone={() => (screen = { name: "home", department })}
+        onCancel={home}
+      />
+    {:else if screen.name === "courses"}
+      <Courses onBack={home} />
+    {:else if screen.name === "lecturers"}
+      <Lecturers onBack={home} />
+    {:else if screen.name === "students"}
+      <Students {department} onBack={home} />
+    {:else if screen.name === "semesters"}
+      <Semesters
+        onOpen={(semester) => go({ name: "semester", department, semester })}
+        onBack={home}
+      />
+    {:else if screen.name === "semester"}
+      {@const semester = screen.semester}
+      <SemesterCourses
+        {semester}
+        onOpenCourse={(course) => go({ name: "registrations", department, semester, course })}
+        onBack={() => go({ name: "semesters", department })}
+      />
+    {:else if screen.name === "registrations"}
+      {@const semester = screen.semester}
+      <Registrations
+        {department}
+        {semester}
+        course={screen.course}
+        onBack={() => go({ name: "semester", department, semester })}
+      />
+    {/if}
   {/if}
 </main>

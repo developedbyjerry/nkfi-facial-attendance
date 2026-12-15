@@ -1,0 +1,355 @@
+"""Ticket #6: Semesters, Courses, Lecturers, Students and Course Registrations."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import hod_of
+
+FIRST_SEMESTER = {
+    "name": "2026/2027 First Semester",
+    "starts_on": "2026-10-05",
+    "ends_on": "2027-02-26",
+}
+
+
+# --- Semesters ----------------------------------------------------------------
+
+
+def test_hod_creates_a_semester_with_its_dates(central_pc, hod):
+    r = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod)
+    assert r.status_code == 201
+    assert central_pc.get("/api/semesters", headers=hod).json() == [
+        {"id": r.json()["id"], **FIRST_SEMESTER}
+    ]
+
+
+def test_a_semester_must_end_after_it_starts(central_pc, hod):
+    backwards = {**FIRST_SEMESTER, "ends_on": "2026-10-01"}
+    r = central_pc.post("/api/semesters", json=backwards, headers=hod)
+    assert r.status_code == 422
+    assert central_pc.get("/api/semesters", headers=hod).json() == []
+
+
+def test_a_semester_name_is_used_once_per_department(central_pc, hod):
+    central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod)
+    assert central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).status_code == 409
+
+
+def test_each_department_sees_only_its_own_semesters(central_pc, hod):
+    central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod)
+    assert central_pc.get("/api/semesters", headers=hod_of(central_pc, "EE")).json() == []
+
+
+def test_semesters_need_an_hod_login(central_pc):
+    assert central_pc.get("/api/semesters").status_code == 401
+
+
+# --- Courses ------------------------------------------------------------------
+
+
+COM_111 = {"code": "COM 111", "title": "Introduction to Computing", "level": "ND I"}
+
+
+def test_hod_creates_a_course_for_their_department(central_pc, hod):
+    r = central_pc.post("/api/courses", json=COM_111, headers=hod)
+    assert r.status_code == 201
+    assert central_pc.get("/api/courses", headers=hod).json() == [
+        {"id": r.json()["id"], "department": "CS", **COM_111}
+    ]
+
+
+def test_a_course_code_is_used_once_across_the_institute(central_pc, hod):
+    central_pc.post("/api/courses", json=COM_111, headers=hod)
+    same_code = {**COM_111, "code": "com 111", "title": "Something else"}
+    r = central_pc.post("/api/courses", json=same_code, headers=hod_of(central_pc, "EE"))
+    assert r.status_code == 409
+
+
+def test_a_course_is_for_nd_i_or_nd_ii(central_pc, hod):
+    r = central_pc.post("/api/courses", json={**COM_111, "level": "ND III"}, headers=hod)
+    assert r.status_code == 422
+
+
+def test_each_department_sees_only_its_own_courses(central_pc, hod):
+    central_pc.post("/api/courses", json=COM_111, headers=hod)
+    assert central_pc.get("/api/courses", headers=hod_of(central_pc, "WF")).json() == []
+
+
+# --- Lecturers and Lecturer PINs ------------------------------------------------
+
+
+def add_lecturer(client: TestClient, hod: dict[str, str], name: str = "Mrs Amina Bello") -> int:
+    r = client.post("/api/lecturers", json={"name": name, "pin": "5170"}, headers=hod)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_hod_creates_a_lecturer_whose_pin_is_never_shown(central_pc, hod):
+    lecturer = add_lecturer(central_pc, hod)
+    assert central_pc.get("/api/lecturers", headers=hod).json() == [
+        {"id": lecturer, "name": "Mrs Amina Bello"}
+    ]
+
+
+def test_a_lecturer_pin_is_four_digits(central_pc, hod):
+    r = central_pc.post("/api/lecturers", json={"name": "Mr Musa", "pin": "51"}, headers=hod)
+    assert r.status_code == 422
+
+
+def test_each_department_sees_only_its_own_lecturers(central_pc, hod):
+    add_lecturer(central_pc, hod)
+    assert central_pc.get("/api/lecturers", headers=hod_of(central_pc, "AUT")).json() == []
+
+
+def test_lecturers_can_find_their_name_to_change_their_pin(central_pc, hod):
+    lecturer = add_lecturer(central_pc, hod)
+    r = central_pc.get("/api/departments/CS/lecturers")
+    assert r.json() == [{"id": lecturer, "name": "Mrs Amina Bello"}]
+
+
+# --- Assigning a Lecturer to a Course for a Semester ------------------------------
+
+
+def add_to_semester(client, hod, semester, course):
+    return client.put(f"/api/semesters/{semester}/courses/{course}", headers=hod)
+
+
+def semester_and_course(client: TestClient, hod: dict[str, str]) -> tuple[int, int]:
+    """A Semester with COM 111 added to it."""
+    semester = client.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).json()["id"]
+    course = client.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+    assert add_to_semester(client, hod, semester, course).status_code == 204
+    return semester, course
+
+
+def test_a_semester_runs_only_the_courses_added_to_it(central_pc, hod):
+    semester, _ = semester_and_course(central_pc, hod)
+    com_112 = {"code": "COM 112", "title": "Introduction to Programming", "level": "ND I"}
+    central_pc.post("/api/courses", json=com_112, headers=hod)
+
+    rows = central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()
+    assert [row["code"] for row in rows] == ["COM 111"]
+
+
+def test_adding_a_course_to_a_semester_twice_changes_nothing(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    assert add_to_semester(central_pc, hod, semester, course).status_code == 204
+    assert len(central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()) == 1
+
+
+def test_a_course_outside_the_semester_takes_no_lecturer_or_registrations(central_pc, hod):
+    semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=hod).json()["id"]
+    course = central_pc.post("/api/courses", json=COM_111, headers=hod).json()["id"]
+    lecturer = add_lecturer(central_pc, hod)
+    student = add_student(central_pc, hod, "ND/CS/24/001")
+    path = f"/api/semesters/{semester}/courses/{course}/registrations"
+
+    assert assign(central_pc, hod, semester, course, lecturer).status_code == 404
+    assert central_pc.post(f"{path}/prefill", headers=hod).status_code == 404
+    assert central_pc.put(f"{path}/{student}", headers=hod).status_code == 404
+
+
+def assign(client, hod, semester, course, lecturer):
+    return client.put(
+        f"/api/semesters/{semester}/courses/{course}/lecturer",
+        json={"lecturer_id": lecturer},
+        headers=hod,
+    )
+
+
+def test_hod_assigns_one_lecturer_per_course_per_semester(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    first = add_lecturer(central_pc, hod)
+    second = add_lecturer(central_pc, hod, "Dr Chinedu Okafor")
+
+    assert assign(central_pc, hod, semester, course, first).status_code == 204
+    assert assign(central_pc, hod, semester, course, second).status_code == 204
+
+    [row] = central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()
+    assert row["code"] == "COM 111"
+    assert row["lecturer"] == {"id": second, "name": "Dr Chinedu Okafor"}
+
+
+def test_a_course_starts_with_no_lecturer(central_pc, hod):
+    semester, _ = semester_and_course(central_pc, hod)
+    [row] = central_pc.get(f"/api/semesters/{semester}/courses", headers=hod).json()
+    assert row["lecturer"] is None
+
+
+def test_hod_cannot_assign_another_departments_lecturer(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    outsider = add_lecturer(central_pc, hod_of(central_pc, "EE"), "Engr Tunde Ade")
+    assert assign(central_pc, hod, semester, course, outsider).status_code == 404
+
+
+def test_hod_cannot_touch_another_departments_semester(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    ee = hod_of(central_pc, "EE")
+    lecturer = add_lecturer(central_pc, ee, "Engr Tunde Ade")
+    assert assign(central_pc, ee, semester, course, lecturer).status_code == 404
+    assert central_pc.get(f"/api/semesters/{semester}/courses", headers=ee).status_code == 404
+
+
+# --- Students (the record only; Face Enrollment is #7) ------------------------------
+
+
+def add_student(client, hod, matric, level="ND I", name=None):
+    r = client.post(
+        "/api/students",
+        json={"matric_number": matric, "name": name or f"Student {matric}", "level": level},
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_hod_adds_a_student_to_their_department(central_pc, hod):
+    student = add_student(central_pc, hod, "ND/CS/24/004", name="Ngozi Eze")
+    assert central_pc.get("/api/students", headers=hod).json() == [
+        {
+            "id": student,
+            "matric_number": "ND/CS/24/004",
+            "name": "Ngozi Eze",
+            "department": "CS",
+            "level": "ND I",
+        }
+    ]
+
+
+def test_a_matric_number_belongs_to_one_student_only(central_pc, hod):
+    add_student(central_pc, hod, "ND/CS/24/004")
+    again = {"matric_number": "nd/cs/24/004", "name": "Someone Else", "level": "ND I"}
+    assert central_pc.post("/api/students", json=again, headers=hod).status_code == 409
+    ee = hod_of(central_pc, "EE")
+    assert central_pc.post("/api/students", json=again, headers=ee).status_code == 409
+
+
+def test_general_studies_has_no_students_of_its_own(central_pc):
+    gns = hod_of(central_pc, "GNS")
+    r = central_pc.post(
+        "/api/students",
+        json={"matric_number": "ND/GNS/24/001", "name": "Nobody", "level": "ND I"},
+        headers=gns,
+    )
+    assert r.status_code == 409
+
+
+def test_hods_see_their_own_students_and_general_studies_sees_everyone(central_pc, hod):
+    add_student(central_pc, hod, "ND/CS/24/004")
+    add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+
+    assert [s["matric_number"] for s in central_pc.get("/api/students", headers=hod).json()] == [
+        "ND/CS/24/004"
+    ]
+    gns = hod_of(central_pc, "GNS")
+    everyone = central_pc.get("/api/students", headers=gns).json()
+    assert sorted(s["matric_number"] for s in everyone) == ["ND/CS/24/004", "ND/EE/24/010"]
+
+
+# --- Course Registrations ------------------------------------------------------------
+
+
+def registrations(client, hod, semester, course):
+    r = client.get(f"/api/semesters/{semester}/courses/{course}/registrations", headers=hod)
+    assert r.status_code == 200, r.text
+    return sorted(s["matric_number"] for s in r.json())
+
+
+def prefill(client, hod, semester, course):
+    return client.post(
+        f"/api/semesters/{semester}/courses/{course}/registrations/prefill", headers=hod
+    )
+
+
+def test_registrations_prefill_from_the_courses_department_and_level(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)  # COM 111 is CS, ND I
+    add_student(central_pc, hod, "ND/CS/24/001")
+    add_student(central_pc, hod, "ND/CS/24/002")
+    add_student(central_pc, hod, "ND/CS/23/050", level="ND II")
+    add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+
+    r = prefill(central_pc, hod, semester, course)
+
+    assert r.json() == {"added": 2}
+    assert registrations(central_pc, hod, semester, course) == ["ND/CS/24/001", "ND/CS/24/002"]
+
+
+def test_prefilling_again_adds_only_new_students(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    add_student(central_pc, hod, "ND/CS/24/001")
+    prefill(central_pc, hod, semester, course)
+    add_student(central_pc, hod, "ND/CS/24/002")
+
+    assert prefill(central_pc, hod, semester, course).json() == {"added": 1}
+
+
+def test_a_registration_records_when_it_was_made(central_pc, hod, clock):
+    semester, course = semester_and_course(central_pc, hod)
+    add_student(central_pc, hod, "ND/CS/24/001")
+    prefill(central_pc, hod, semester, course)
+
+    [row] = central_pc.get(
+        f"/api/semesters/{semester}/courses/{course}/registrations", headers=hod
+    ).json()
+    assert row["registered_at"] == clock.now().isoformat()
+
+
+def test_hod_registers_a_carryover_student_and_removes_one(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    staying = add_student(central_pc, hod, "ND/CS/24/001")
+    carryover = add_student(central_pc, hod, "ND/CS/23/050", level="ND II")
+    prefill(central_pc, hod, semester, course)
+    path = f"/api/semesters/{semester}/courses/{course}/registrations"
+
+    assert central_pc.put(f"{path}/{carryover}", headers=hod).status_code == 204
+    assert central_pc.delete(f"{path}/{staying}", headers=hod).status_code == 204
+
+    assert registrations(central_pc, hod, semester, course) == ["ND/CS/23/050"]
+
+
+def test_registering_a_student_twice_keeps_one_registration(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    student = add_student(central_pc, hod, "ND/CS/24/001")
+    path = f"/api/semesters/{semester}/courses/{course}/registrations/{student}"
+    central_pc.put(path, headers=hod)
+    assert central_pc.put(path, headers=hod).status_code == 204
+    assert registrations(central_pc, hod, semester, course) == ["ND/CS/24/001"]
+
+
+def test_hod_cannot_register_another_departments_student(central_pc, hod):
+    semester, course = semester_and_course(central_pc, hod)
+    outsider = add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+    path = f"/api/semesters/{semester}/courses/{course}/registrations/{outsider}"
+    assert central_pc.put(path, headers=hod).status_code == 404
+
+
+def test_general_studies_registers_students_from_every_department(central_pc, hod):
+    add_student(central_pc, hod, "ND/CS/24/001")
+    add_student(central_pc, hod, "ND/CS/23/050", level="ND II")
+    ee_student = add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010")
+    late_starter = add_student(central_pc, hod_of(central_pc, "WF"), "ND/WF/23/007", level="ND II")
+
+    gns = hod_of(central_pc, "GNS")
+    semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=gns).json()["id"]
+    gns_101 = {"code": "GNS 101", "title": "Use of English I", "level": "ND I"}
+    course = central_pc.post("/api/courses", json=gns_101, headers=gns).json()["id"]
+    add_to_semester(central_pc, gns, semester, course)
+
+    assert prefill(central_pc, gns, semester, course).json() == {"added": 2}
+    path = f"/api/semesters/{semester}/courses/{course}/registrations"
+    assert central_pc.put(f"{path}/{late_starter}", headers=gns).status_code == 204
+    assert central_pc.delete(f"{path}/{ee_student}", headers=gns).status_code == 204
+
+    assert registrations(central_pc, gns, semester, course) == ["ND/CS/24/001", "ND/WF/23/007"]
+
+
+def test_other_hods_cannot_see_general_studies_registrations(central_pc, hod):
+    gns = hod_of(central_pc, "GNS")
+    semester = central_pc.post("/api/semesters", json=FIRST_SEMESTER, headers=gns).json()["id"]
+    gns_101 = {"code": "GNS 101", "title": "Use of English I", "level": "ND I"}
+    course = central_pc.post("/api/courses", json=gns_101, headers=gns).json()["id"]
+    add_to_semester(central_pc, gns, semester, course)
+
+    r = central_pc.get(f"/api/semesters/{semester}/courses/{course}/registrations", headers=hod)
+    assert r.status_code == 404

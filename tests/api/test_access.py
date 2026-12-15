@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fastapi.testclient import TestClient
+
 from tests.conftest import login
 
 DEPARTMENTS = {
@@ -257,3 +259,39 @@ def test_ui_shell_is_served(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "NKFI Attendance" in r.text
+
+
+# --- Lecturer PINs (#6) ----------------------------------------------------------
+
+
+def add_lecturer(client: TestClient, hod: dict[str, str]) -> int:
+    r = client.post("/api/lecturers", json={"name": "Mrs Amina Bello", "pin": "5170"}, headers=hod)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def change_lecturer_pin(client: TestClient, lecturer: int, current: str, new: str):
+    return client.post(
+        f"/api/lecturers/{lecturer}/pin/change", json={"current_pin": current, "new_pin": new}
+    )
+
+
+def test_lecturer_changes_their_own_pin(central_pc, hod):
+    lecturer = add_lecturer(central_pc, hod)
+    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 204
+    # The old PIN no longer works; the new one does.
+    assert change_lecturer_pin(central_pc, lecturer, "5170", "1357").status_code == 401
+    assert change_lecturer_pin(central_pc, lecturer, "2468", "1357").status_code == 204
+
+
+def test_repeated_wrong_lecturer_pins_lock_the_lecturer_for_a_while(central_pc, hod, clock):
+    lecturer = add_lecturer(central_pc, hod)
+    for _ in range(5):
+        assert change_lecturer_pin(central_pc, lecturer, "0000", "2468").status_code == 401
+    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 429
+    clock.advance(minutes=6)
+    assert change_lecturer_pin(central_pc, lecturer, "5170", "2468").status_code == 204
+
+
+def test_changing_an_unknown_lecturers_pin_gives_nothing_away(central_pc, hod):
+    assert change_lecturer_pin(central_pc, 999, "5170", "2468").status_code == 401

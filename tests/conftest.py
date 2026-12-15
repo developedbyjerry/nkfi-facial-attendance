@@ -44,3 +44,16 @@ def login(client: TestClient, department: str, pin: str) -> dict[str, str]:
     r = client.post("/api/logins", json={"department": department, "pin": pin})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+@pytest.fixture
+def hod(central_pc: TestClient) -> dict[str, str]:
+    """Auth headers for Computer Science's HOD, logged in."""
+    central_pc.put("/api/departments/CS/pin", json={"pin": "4821"})
+    return login(central_pc, "CS", "4821")
+
+
+def hod_of(client: TestClient, department: str) -> dict[str, str]:
+    """Set `department`'s HOD PIN and log its HOD in."""
+    client.put(f"/api/departments/{department}/pin", json={"pin": "9034"})
+    return login(client, department, "9034")

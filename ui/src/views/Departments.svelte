@@ -4,7 +4,9 @@
   import { errorText, listDepartments, type Department } from "../lib/api";
   import { say } from "../lib/notice.svelte";
 
-  let { onChoose }: { onChoose: (department: Department) => void } = $props();
+  type Props = { onChoose: (department: Department) => void; onLecturerPin: () => void };
+
+  let { onChoose, onLecturerPin }: Props = $props();
 
   let departments = $state<Department[]>([]);
 
@@ -30,3 +32,15 @@
     </li>
   {/each}
 </ul>
+
+<p class="lecturer">
+  Are you a Lecturer?
+  <button type="button" class="quiet" onclick={onLecturerPin}>Change your Lecturer PIN</button>
+</p>
+
+<style>
+  .lecturer {
+    margin: 2rem 0 0;
+    color: var(--muted);
+  }
+</style>
