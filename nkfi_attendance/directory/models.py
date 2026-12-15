@@ -40,6 +40,12 @@ class CourseRequest(BaseModel):
     code: CourseCode
     title: Name
     level: Level
+    # Departments whose Students it is taught to; left out, its own (everyone's for GNS).
+    taught_to: list[str] | None = None
+
+
+class TaughtToRequest(BaseModel):
+    taught_to: list[str]
 
 
 class LecturerRequest(BaseModel):

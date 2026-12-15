@@ -26,6 +26,7 @@ from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
 from nkfi_attendance.face.liveness import LivenessChecks, LivenessRules
 from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.machine.routes import router as machine_router
+from nkfi_attendance.timetable.routes import router as timetable_router
 
 # `npm run build` in ui/ writes the UI here. It is git-ignored; CI and releases build it.
 UI_DIR = Path(__file__).parent / "static" / "app"
@@ -86,6 +87,7 @@ def create_app(
     app.include_router(enrollment_router)
     app.include_router(devices_router)
     app.include_router(class_sessions_router)
+    app.include_router(timetable_router)
 
     # Registered last, so every /api route above takes precedence.
     if (ui_dir / "index.html").is_file():

@@ -125,3 +125,14 @@ def own_department(code: str, department: str = Depends(current_department)) -> 
     if code != department:
         raise HTTPException(403, "You can only manage your own Department")
     return code
+
+
+NOT_IN_YOUR_DEPARTMENT = (
+    "That isn't in your Department's records, or the Semester doesn't run that Course."
+    " Go back and choose again"
+)
+
+
+def not_found() -> HTTPException:
+    """A record outside the HOD's Department answers as if it doesn't exist."""
+    return HTTPException(404, NOT_IN_YOUR_DEPARTMENT)

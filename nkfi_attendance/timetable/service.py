@@ -1,0 +1,242 @@
+"""The Timetable: the weekly Lecture Slots of the Courses a Department's Semester runs.
+
+A Lecture Slot is a day and local wall-clock times, such as Monday 08:00 to 10:00. A Course
+can have several a week. Two slots of one Course never overlap, and a Lecturer is never
+timetabled in two places at once, in any of the Semesters that overlap in dates. Slots
+meeting end to start, 10:00 then 10:00, don't overlap.
+
+This module keeps only the slots. Which Course a slot is for, and who teaches it, it asks
+the directory.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Literal
+
+from nkfi_attendance.db.database import Database
+from nkfi_attendance.directory import service as directory
+from nkfi_attendance.directory.service import Lecturer, NotFound
+
+__all__ = ["NotFound"]
+
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
+Day = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+
+
+@dataclass(frozen=True)
+class SlotTimes:
+    """When a Lecture Slot falls each week: a day, and HH:MM times on the local clock."""
+
+    day: Day
+    starts_at: str
+    ends_at: str
+
+
+@dataclass  # not frozen: Python sets an exception's __traceback__
+class CourseClash(Exception):
+    """The Course already has a Lecture Slot at that time."""
+
+    course_code: str
+    times: SlotTimes
+
+
+@dataclass
+class LecturerClash(Exception):
+    """The Lecturer already teaches another Course at that time."""
+
+    lecturer_name: str
+    course_code: str
+    times: SlotTimes
+
+
+@dataclass
+class LecturerBusy(Exception):
+    """Assigning the Lecturer would put them in two places at once: they teach `course_code`
+    at `times`, when `assigning_code` has a Lecture Slot."""
+
+    lecturer_name: str
+    course_code: str
+    times: SlotTimes
+    assigning_code: str
+
+
+@dataclass(frozen=True)
+class SlotCourse:
+    id: int
+    code: str
+    title: str
+
+
+@dataclass(frozen=True)
+class LectureSlot:
+    id: int
+    course: SlotCourse
+    lecturer: Lecturer | None
+    times: SlotTimes
+
+
+def timetable(db: Database, department: str, semester_id: int) -> list[LectureSlot]:
+    """The Semester's week, in order of day and start time."""
+    with db.connect() as conn:
+        directory.check_semester(conn, department, semester_id)
+        slots = _slots(conn, "semester_id = ?", (semester_id,))
+    return sorted(slots, key=lambda s: (DAYS.index(s.times.day), s.times.starts_at, s.course.code))
+
+
+def course_slots(db: Database, semester_id: int, course_id: int) -> list[LectureSlot]:
+    """One Course's Lecture Slots in a Semester, for its Lecturer's Capture Pack."""
+    with db.connect() as conn:
+        return _slots(conn, "semester_id = ? AND course_id = ?", (semester_id, course_id))
+
+
+def add_lecture_slot(
+    db: Database, department: str, semester_id: int, course_id: int, times: SlotTimes
+) -> LectureSlot:
+    with db.connect() as conn:
+        directory.check_semester_course(conn, department, semester_id, course_id)
+        _check_clashes(conn, semester_id, course_id, times, ignoring_slot_id=None)
+        cur = conn.execute(
+            "INSERT INTO lecture_slots (semester_id, course_id, day, starts_at, ends_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (semester_id, course_id, DAYS.index(times.day), times.starts_at, times.ends_at),
+        )
+        return _slots(conn, "id = ?", (cur.lastrowid,))[0]
+
+
+def move_lecture_slot(
+    db: Database, department: str, semester_id: int, slot_id: int, times: SlotTimes
+) -> LectureSlot:
+    with db.connect() as conn:
+        course_id = _own_slot(conn, department, semester_id, slot_id)
+        _check_clashes(conn, semester_id, course_id, times, ignoring_slot_id=slot_id)
+        conn.execute(
+            "UPDATE lecture_slots SET day = ?, starts_at = ?, ends_at = ? WHERE id = ?",
+            (DAYS.index(times.day), times.starts_at, times.ends_at, slot_id),
+        )
+        return _slots(conn, "id = ?", (slot_id,))[0]
+
+
+def remove_lecture_slot(db: Database, department: str, semester_id: int, slot_id: int) -> None:
+    with db.connect() as conn:
+        _own_slot(conn, department, semester_id, slot_id)
+        conn.execute("DELETE FROM lecture_slots WHERE id = ?", (slot_id,))
+
+
+def check_lecturer_free(
+    conn: sqlite3.Connection, semester_id: int, course_id: int, lecturer_id: int
+) -> None:
+    """Before the directory makes `lecturer_id` the Course's Lecturer: LecturerBusy if they
+    already teach another Course at one of its Lecture Slots."""
+    for slot in _slots(conn, "semester_id = ? AND course_id = ?", (semester_id, course_id)):
+        busy = _lecturer_teaching(conn, semester_id, lecturer_id, slot.times, slot.id)
+        if busy and busy.course.id != course_id:
+            raise LecturerBusy(
+                busy.lecturer.name if busy.lecturer else "",
+                busy.course.code,
+                busy.times,
+                slot.course.code,
+            )
+
+
+def _own_slot(conn: sqlite3.Connection, department: str, semester_id: int, slot_id: int) -> int:
+    """The slot's Course, if the slot is in the HOD's Semester; otherwise NotFound."""
+    directory.check_semester(conn, department, semester_id)
+    row = conn.execute(
+        "SELECT course_id FROM lecture_slots WHERE id = ? AND semester_id = ?",
+        (slot_id, semester_id),
+    ).fetchone()
+    if row is None:
+        raise NotFound
+    return row["course_id"]
+
+
+# One fixed query per use, so no SQL is ever built from strings.
+_QUERIES = {
+    "semester_id = ?": "SELECT * FROM lecture_slots WHERE semester_id = ?",
+    "semester_id = ? AND course_id = ?": (
+        "SELECT * FROM lecture_slots WHERE semester_id = ? AND course_id = ?"
+    ),
+    "id = ?": "SELECT * FROM lecture_slots WHERE id = ?",
+    "overlapping": (
+        "SELECT * FROM lecture_slots"
+        " WHERE semester_id IN (SELECT value FROM json_each(?))"
+        " AND day = ? AND starts_at < ? AND ? < ends_at AND id IS NOT ?"
+    ),
+}
+
+
+def _slots(conn: sqlite3.Connection, where: str, params: tuple[object, ...]) -> list[LectureSlot]:
+    rows = conn.execute(_QUERIES[where], params).fetchall()
+    runs = directory.course_runs(conn, {(r["semester_id"], r["course_id"]) for r in rows})
+    return [_slot(r, runs[(r["semester_id"], r["course_id"])]) for r in rows]
+
+
+def _slot(row: sqlite3.Row, run: directory.CourseRun) -> LectureSlot:
+    return LectureSlot(
+        row["id"],
+        SlotCourse(run.course.id, run.course.code, run.course.title),
+        run.lecturer,
+        SlotTimes(DAYS[row["day"]], row["starts_at"], row["ends_at"]),
+    )
+
+
+def _overlapping(
+    conn: sqlite3.Connection,
+    semester_ids: Iterable[int],
+    times: SlotTimes,
+    ignoring_slot_id: int | None,
+) -> list[LectureSlot]:
+    return _slots(
+        conn,
+        "overlapping",
+        (
+            json.dumps(list(semester_ids)),
+            DAYS.index(times.day),
+            times.ends_at,
+            times.starts_at,
+            ignoring_slot_id,
+        ),
+    )
+
+
+def _lecturer_teaching(
+    conn: sqlite3.Connection,
+    semester_id: int,
+    lecturer_id: int,
+    times: SlotTimes,
+    ignoring_slot_id: int | None,
+) -> LectureSlot | None:
+    """A slot the Lecturer teaches at `times`, in any Semester overlapping this one."""
+    semesters = directory.overlapping_semesters(conn, semester_id)
+    return next(
+        (
+            slot
+            for slot in _overlapping(conn, semesters, times, ignoring_slot_id)
+            if slot.lecturer and slot.lecturer.id == lecturer_id
+        ),
+        None,
+    )
+
+
+def _check_clashes(
+    conn: sqlite3.Connection,
+    semester_id: int,
+    course_id: int,
+    times: SlotTimes,
+    ignoring_slot_id: int | None,
+) -> None:
+    for slot in _overlapping(conn, [semester_id], times, ignoring_slot_id):
+        if slot.course.id == course_id:
+            raise CourseClash(slot.course.code, slot.times)
+    lecturer = directory.course_runs(conn, {(semester_id, course_id)})[
+        (semester_id, course_id)
+    ].lecturer
+    if lecturer is None:
+        return
+    busy = _lecturer_teaching(conn, semester_id, lecturer.id, times, ignoring_slot_id)
+    if busy:
+        raise LecturerClash(lecturer.name, busy.course.code, busy.times)

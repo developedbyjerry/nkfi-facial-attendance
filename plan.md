@@ -1,6 +1,6 @@
 # plan.md: where everything lives
 
-The v1 spec is [issue #2](https://github.com/developedbyjerry/nkfi-facial-attendance/issues/2), and its tickets are issues #4–#18. GitHub is the only copy of both. This file maps them onto the folder layout. Read it before adding a file, and update it in the same PR when the layout changes.
+The v1 spec is [issue #2](https://github.com/developedbyjerry/nkfi-facial-attendance/issues/2), and its tickets are issues #4–#18, plus #28 (the Timetable). GitHub is the only copy of both. This file maps them onto the folder layout. Read it before adding a file, and update it in the same PR when the layout changes.
 
 Background: [`intent/intent.md`](intent/intent.md) (what v1 must do), [`GLOSSARY.md`](GLOSSARY.md) (the words), [`docs/adr/`](docs/adr/) (decisions that are hard to reverse).
 
@@ -42,7 +42,7 @@ nkfi-facial-attendance/
 │   │   └── migrations/            # 0001_initial.sql, 0002_directory.sql, …
 │   ├── machine/                   # first-run setup: this computer's role
 │   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6), checked offline on a Capture Device (#9)
-│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
+│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses and who they are taught to (ADR-0004), Lecturers, Students, Course Registrations; Promotion (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
@@ -53,6 +53,7 @@ nkfi-facial-attendance/
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
 │   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
 │   ├── class_sessions/            # #9 Class Session, Attendance Mark; Manual Mark (later, #11)
+│   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules
 │   ├── session_files/             # (later, #12) Session File export and handover
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
 │   ├── reports/                   # (later, #13, #15) Attendance Rate, Exam Eligibility, Excel/PDF, Verification Codes
@@ -122,6 +123,7 @@ Dependency rules:
 | #16 | Promotion, Student departure | `directory/` |
 | #17 | Daily USB backup and restore | `backup/` |
 | #18 | Self-contained Windows release | `scripts/build_release.py` |
+| #28 (part) | Semester Timetable and missed lectures | `timetable/`, `directory/` (Courses taught to other Departments), `devices/` (the pack carries Lecture Slots), `class_sessions/` (outside the Timetable), `views/Timetable.svelte`. Still to do after #12: the mark after import, and the missed-lectures list |
 
 Each ticket also adds its screens to `ui/src/views/`, its endpoints to `ui/src/lib/api.ts`, and its tests to `tests/api/test_<module>.py`.
 

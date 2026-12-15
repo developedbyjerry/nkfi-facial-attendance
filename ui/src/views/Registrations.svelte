@@ -7,7 +7,8 @@
     errorText,
     addCourseRegistration,
     listCourseRegistrations,
-    listStudents,
+    listDepartments,
+    registrableStudents,
     prefillCourseRegistrations,
     removeCourseRegistration,
     type Course,
@@ -16,31 +17,35 @@
     type Semester,
     type Student,
   } from "../lib/api";
+  import { prefillText } from "../lib/courses";
   import { say } from "../lib/notice.svelte";
 
   type Props = {
-    department: DepartmentRef;
     semester: Semester;
     course: Course;
     onBack: () => void;
   };
 
-  let { department, semester, course, onBack }: Props = $props();
-
-  const generalStudies = $derived(department.code === "GNS");
+  let { semester, course, onBack }: Props = $props();
 
   let registrations = $state<CourseRegistration[]>([]);
   let students = $state<Student[]>([]);
+  let departments = $state<DepartmentRef[]>([]);
   let chosen = $state<number | undefined>();
   let busy = $state(false);
 
   const unregistered = $derived(students.filter((s) => !registrations.some((r) => r.id === s.id)));
 
   const load = () =>
-    Promise.all([listCourseRegistrations(semester.id, course.id), listStudents()])
-      .then(([r, s]) => {
+    Promise.all([
+      listCourseRegistrations(semester.id, course.id),
+      registrableStudents(semester.id, course.id),
+      listDepartments(),
+    ])
+      .then(([r, s, d]) => {
         registrations = r;
         students = s;
+        departments = d;
       })
       .catch((error: unknown) => say(errorText(error), "error"));
 
@@ -93,9 +98,7 @@
 
 <div class="actions prefill">
   <button type="button" onclick={prefill} disabled={busy}>
-    {generalStudies
-      ? `Register every ${course.level} Student`
-      : `Register all ${department.name} ${course.level} Students`}
+    {prefillText(course, departments)}
   </button>
 </div>
 

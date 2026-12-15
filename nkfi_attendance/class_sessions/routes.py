@@ -69,6 +69,7 @@ def session_json(session: service.ClassSession) -> dict[str, object]:
         "lecturer": {"id": session.lecturer_id, "name": session.lecturer_name},
         "opened_at": session.opened_at.isoformat(),
         "closed_at": session.closed_at.isoformat() if session.closed_at else None,
+        "outside_timetable": session.outside_timetable,
         "present": session.present,
         "expected": session.expected,
         "marks": [mark_json(s) for s in session.students],
@@ -95,6 +96,11 @@ def offered_courses(pack: Pack, clock: ClockDep):
         {
             **course_json(c.semester_id, c.semester_name, c.course_id, c.code, c.title),
             "students": len(c.student_ids),
+            "lecture_slots": [
+                {"day": s.day, "starts_at": s.starts_at, "ends_at": s.ends_at}
+                for s in c.lecture_slots
+            ],
+            "timetabled_now": service.timetabled_now(c, clock.now()),
         }
         for c in service.offered_courses(pack, clock.now())
     ]

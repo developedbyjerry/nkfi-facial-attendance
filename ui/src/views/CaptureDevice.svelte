@@ -30,6 +30,14 @@
   let device = $state<ThisDevice | null>(null);
   let offered = $state<OfferedCourse[]>([]);
   let chosen = $state<number | undefined>();
+  const chosenCourse = $derived(chosen === undefined ? undefined : offered[chosen]);
+
+  /** The Course timetabled now, or the only Course there is. */
+  function preselected(courses: OfferedCourse[]): number | undefined {
+    const now = courses.findIndex((c) => c.timetabled_now);
+    if (now >= 0) return now;
+    return courses.length === 1 ? 0 : undefined;
+  }
   let pin = $state("");
   let loaded = $state(false);
   let keyFile = $state<File | null>(null);
@@ -44,7 +52,7 @@
         loaded = true;
         // On its own: the laptop's details still show if its pack can't be opened.
         offered = d?.capture_pack ? await offeredCourses() : [];
-        chosen = offered.length === 1 ? 0 : undefined;
+        chosen = preselected(offered);
       })
       .catch((error: unknown) => say(errorText(error), "error"));
 
@@ -149,10 +157,18 @@
           placeholder="Choose the Course"
           options={offered.map((o, i) => ({
             value: i,
-            label: `${o.course.code} ${o.course.title}, ${o.semester.name} (${students(o.students)})`,
+            label:
+              `${o.course.code} ${o.course.title}, ${o.semester.name} (${students(o.students)})` +
+              (o.timetabled_now ? ", timetabled now" : ""),
           }))}
           bind:value={chosen}
         />
+        {#if chosenCourse && chosenCourse.lecture_slots.length > 0 && !chosenCourse.timetabled_now}
+          <p class="hint">
+            {chosenCourse.course.code} isn't timetabled now, so this opens as a make-up Class Session,
+            outside the Timetable.
+          </p>
+        {/if}
         <PinField id="session-pin" label="Your Lecturer PIN" bind:value={pin} />
         <div class="actions">
           <button type="submit" disabled={busy || chosen === undefined}>Open Class Session</button>
