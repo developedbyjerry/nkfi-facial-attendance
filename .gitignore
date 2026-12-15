@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.db
+*.sqlite3
+*.xlsx
+*.pdf
+models/
+weights/
+.deepface/
+test_images/
+
+# Machine-local Claude Code files (skills are symlinks into .agents/skills)
+.claude/skills/
+.claude/settings.local.json

@@ -1,0 +1,121 @@
+# NKFI Facial Attendance
+
+Offline-first facial attendance for the National Diploma (ND) programmes at NKFI. Lecturers take attendance at each **Class Session**, and HODs use the records to decide **Exam Eligibility**.
+
+## Language
+
+### Organisation
+
+**Department**:
+An academic unit that owns **Courses** and, except for **General Studies**, has its own **Students**. The departments are Computer Science, Electrical Engineering, Welding, Automotive Mechatronics and General Studies.
+_Avoid_: Faculty, programme
+
+**General Studies**:
+A service **Department** that runs **Courses** for other departments' **Students** and has no students of its own.
+_Avoid_: GNS department (as a student home)
+
+**Level**:
+A **Student**'s year of study, either ND I or ND II.
+_Avoid_: Class, year, stage
+
+**Semester**:
+The academic period that **Course Registrations** and **Exam Eligibility** are counted within.
+_Avoid_: Term, session (reserved for **Class Session**)
+
+### People
+
+**Student**:
+A person enrolled in one **Department** at one **Level**, identified by their **Matric Number**.
+_Avoid_: Learner, attendee
+
+**Promotion**:
+The **HOD** moving **Students** from ND I to ND II at the start of an academic year. Their **Face Enrollment** is kept.
+_Avoid_: Level-up, migration
+
+**Matric Number**:
+The unique identifier the institution gives a **Student**, e.g. ND/CS/24/004.
+_Avoid_: Student ID, reg number
+
+**Lecturer**:
+A staff member who runs **Class Sessions** for a **Course** and is accountable for the **Attendance Marks** in them.
+_Avoid_: Supervisor, recorder, teacher
+
+**HOD**:
+The head of a **Department**, who manages that department's **Students**, **Lecturers** and **Course Registrations** and reviews its attendance.
+_Avoid_: Admin, departmental admin
+
+**Lecturer PIN**:
+A personal secret, created through the **HOD**, that a **Lecturer** must enter to open a **Class Session**.
+_Avoid_: Password, passcode
+
+**HOD PIN**:
+A secret belonging to one **Department**'s **HOD** that unlocks management of that department only.
+_Avoid_: Master PIN, admin PIN
+
+### Attendance
+
+**Course**:
+A unit of teaching owned by one **Department**, identified by a course code such as COM 111.
+_Avoid_: Subject, module, class
+
+**Course Registration**:
+The record that a given **Student** is expected to attend a given **Course** in a given **Semester**. It is what makes a student count toward that course's **Attendance Rate**.
+_Avoid_: Enrolment (reserved for **Face Enrollment**), roster entry
+
+**Face Enrollment**:
+The capture and storage of a **Student**'s face, with their recorded consent, on the **Central PC** so they can be recognised later.
+_Avoid_: Registration, onboarding
+
+**Class Session**:
+One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes.
+_Avoid_: Lecture, class, period, session (alone)
+
+**Void Class Session**:
+A **Class Session** the **HOD** has cancelled because it was opened by mistake. It counts toward no one's **Attendance Rate**.
+_Avoid_: Deleted session, cancelled lecture
+
+**Paper Class Session**:
+A **Class Session** taken on a paper sheet because the **Capture Device** failed, which the **HOD** types in on the **Central PC**. All its Present marks are **Manual Marks**.
+_Avoid_: Offline session, backup sheet
+
+**Attendance Mark**:
+A **Student**'s status, Present or Absent, in one **Class Session**. Each **Student** with a **Course Registration** for the **Course** gets exactly one per session.
+_Avoid_: Log, scan, entry
+
+**Manual Mark**:
+A Present **Attendance Mark** that a **Lecturer** sets by hand, with a reason, when recognition fails. It is always shown as manual in reports.
+_Avoid_: Override, manual entry
+
+**Correction**:
+A change the **HOD** makes, with a reason, to an **Attendance Mark** in a closed **Class Session** on the **Central PC**. Every **Correction** is kept and shown on reports.
+_Avoid_: Edit, amendment, override
+
+**Liveness Check**:
+A test during scanning that the face belongs to a live person in front of the camera, not a photo or a screen.
+_Avoid_: Anti-spoofing (as a user-facing term)
+
+**Attendance Rate**:
+A **Student**'s Present **Attendance Marks** in a **Course**, divided by the non-void **Class Sessions** held for that course in the **Semester** after their **Course Registration**.
+_Avoid_: Attendance percentage, score
+
+**Exam Eligibility**:
+Whether a **Student**'s **Attendance Rate** for a **Course** is at least 75%, the minimum needed to sit that course's exam.
+_Avoid_: Qualification, clearance
+
+### Devices
+
+**Central PC**:
+The single institution-wide computer that holds the master copy of all attendance data for every **Department**.
+_Avoid_: Server, master PC, office PC
+
+**Capture Device**:
+A laptop (and later a phone), registered by the **HOD** with the **Central PC**, that a **Lecturer** uses to run **Class Sessions** offline and then hand them back.
+_Avoid_: Client, scanner, terminal
+
+**Session File**:
+The file a **Capture Device** produces for one closed **Class Session**, which the **Central PC** imports. Importing it twice has no further effect.
+_Avoid_: Sync file, upload, export
+
+**Verification Code**:
+A short code on every exported attendance sheet, which the **HOD** can check against the **Central PC** to confirm the sheet is unaltered.
+_Avoid_: Hash, signature, checksum (as user-facing terms)
