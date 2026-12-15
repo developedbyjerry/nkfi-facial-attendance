@@ -27,6 +27,7 @@ nkfi-facial-attendance/
 ├── intent/intent.md
 ├── scripts/                       # developer scripts; the app never downloads anything
 │   ├── fetch_models.py            # download YuNet + SFace ONNX into face/models/, check sha256
+│   ├── measure_face_model.py      # #4 timing and accuracy report from test_images/, for the issue
 │   └── build_release.py           # (later, #18) self-contained Windows zip
 │
 ├── nkfi_attendance/               # the Python app (FastAPI on 127.0.0.1)
@@ -47,7 +48,7 @@ nkfi-facial-attendance/
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
 │   │   ├── vectors.py             # cosine similarity; vectors to and from bytes
 │   │   ├── matcher.py             # match thresholds (#9); uncertain matches (later, #11)
-│   │   ├── liveness.py            # (later, #10) head-turn Liveness Check
+│   │   ├── liveness.py            # #10 head-turn Liveness Check, its settings in LivenessRules
 │   │   └── models/                # ONNX files, git-ignored, fetched by scripts/fetch_models.py
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
 │   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
@@ -106,13 +107,13 @@ Dependency rules:
 
 | Ticket | Builds | Folders |
 | --- | --- | --- |
-| #4 | Face model timing and accuracy test | more `tests/real_model/` (Liveness Check frames, matching 50 Students), run on the Core i3 |
+| #4 | Face model timing and accuracy test | `scripts/measure_face_model.py`, more `tests/real_model/`; run on the Core i3 with volunteers |
 | #5 ✅ | Central PC setup, HOD PIN | `machine/`, `access/`, `directory/` (Departments) |
 | #6 ✅ | Semester, Courses, Lecturers, Course Registrations, and the Student record they need | `db/migrate.py` + `migrations/`, `directory/`, `access/` (Lecturer PIN) |
 | #7 ✅ | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/yunet_sface.py`, `scripts/fetch_models.py`, `tests/real_model/` |
 | #8 ✅ | Capture Device registration, Capture Pack | `devices/`, `machine/` (Capture Device role), `directory/` and `enrollment/` (what a pack holds) |
 | #9 ✅ | Run a Class Session | `class_sessions/`, `face/matcher.py`, `devices/` (the pack carries the Lecturer PIN's hash) |
-| #10 | Head-turn Liveness Check | `face/liveness.py` |
+| #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py` |
 | #12 | Session File handover | `session_files/` |
 | #13 | Attendance Rate, Exam Eligibility | `reports/` |
@@ -127,4 +128,4 @@ Each ticket also adds its screens to `ui/src/views/`, its endpoints to `ui/src/l
 ## Planned, not built yet
 
 - **Locked dependencies (#18).** The release pins exact Python versions with `pip-tools` (`requirements.lock`), and `ui/package-lock.json` already pins the UI. The release zip bundles the built UI, so the Central PC never needs Node.
-- **Timing on a Core i3 (#4).** The `real_model` tests from #7 check recognition on local photos in `test_images/<person>/` and are never run in CI. #4 adds the Liveness Check frames and the 50-Student match budget, measured on the target laptop.
+- **Timing on a Core i3 (#4).** The `real_model` tests from #7 check recognition on local photos in `test_images/<person>/` and are never run in CI. #4's `scripts/measure_face_model.py` times a frame, a head turn and a 50-Student match on the target laptop, measures same-person and different-person similarity (dim light marked by "dim" in a file name), runs filmed head turns in `<person>/turn/` through the Liveness Check, and prints a report for the issue that names nobody.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,7 +25,9 @@ def face_engine() -> FakeFaceEngine:
     return FakeFaceEngine()
 
 
-def machine(data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine) -> TestClient:
+def machine(
+    data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine, **settings: Any
+) -> TestClient:
     """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing and no
     waiting for the disk keep the suite fast; test_access covers the production settings, and
     test_devices covers Windows DPAPI."""
@@ -33,6 +36,7 @@ def machine(data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine) -> Te
         scrypt_cost=TEST_SCRYPT_COST,
         durable_writes=False,
         key_store=PlainKeyStore(),
+        **settings,
     )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine

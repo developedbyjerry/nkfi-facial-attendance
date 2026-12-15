@@ -7,6 +7,8 @@ per person. These tests skip when the photos or the downloaded models are missin
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -14,6 +16,7 @@ import pytest
 from PIL import Image, ImageFilter
 
 from nkfi_attendance.enrollment.service import EnrollmentRules
+from nkfi_attendance.face.liveness import LivenessRules
 from nkfi_attendance.face.vectors import similarity
 from nkfi_attendance.face.yunet_sface import SAME_PERSON_SIMILARITY, YuNetSFace, models_present
 
@@ -90,14 +93,40 @@ def test_different_people_do_not_match(engine, people):
             assert similarity(firsts[a], firsts[b]) < SAME_PERSON_SIMILARITY, (a, b)
 
 
-def test_a_mirrored_photo_turns_the_yaw_the_other_way(engine, people):
-    shot = next(iter(people.values()))[0]
-    image = Image.open(io.BytesIO(shot)).convert("RGB")
-    w, h = image.size
-    turned = image.crop((0, 0, int(w * 0.85), h))  # off-centre crop keeps the face frontal
-    yaw = engine.observe(jpeg(turned)).yaw
-    mirrored = engine.observe(jpeg(turned.transpose(Image.Transpose.FLIP_LEFT_RIGHT))).yaw
-    assert yaw == pytest.approx(-mirrored, abs=3)
+def portrait(people) -> Image.Image:
+    return Image.open(io.BytesIO(next(iter(people.values()))[0])).convert("RGB")
+
+
+def test_a_portrait_and_its_mirror_image_both_face_the_camera(engine, people):
+    """YuNet's landmarks wobble by up to about 10 degrees on a frontal face, which is why
+    facing the camera allows 15."""
+    image = portrait(people)
+    mirrored = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+    for frame in (image, mirrored):
+        assert abs(engine.observe(jpeg(frame)).yaw) <= LivenessRules().facing_degrees
+
+
+def test_a_tilted_photo_never_looks_like_a_head_turn(engine, people):
+    """Tilting a printed photo sideways must not pass the Liveness Check's turn."""
+    image = portrait(people)
+
+    for angle in (-40, -25, 25, 40):
+        tilted = engine.observe(jpeg(image.rotate(angle, expand=True, fillcolor="white")))
+        assert tilted.found
+        assert abs(tilted.yaw) < LivenessRules().turned_degrees
+
+
+def test_a_photo_turned_away_from_the_camera_never_looks_like_a_head_turn(engine, people):
+    """Turning a flat photo only narrows it: the nose stays where it was between the eyes.
+    Narrower still, and YuNet stops finding the face."""
+    image = portrait(people)
+    narrowed = image.resize((int(image.width * 0.6), image.height))
+
+    squashed = engine.observe(jpeg(narrowed))
+
+    assert squashed.found
+    assert abs(squashed.yaw) < LivenessRules().turned_degrees
 
 
 def test_one_frame_takes_well_under_a_second(engine, people):
@@ -137,3 +166,20 @@ def test_three_snapshots_take_well_under_the_ten_second_enrollment_budget(engine
     for shot in shots:
         engine.observe(shot)
     assert time.perf_counter() - started < 3.0
+
+
+def test_the_measuring_script_reports_without_naming_any_volunteer(engine, people):
+    """scripts/measure_face_model.py writes the report for issue #4, which is public."""
+    script = Path(__file__).resolve().parents[2] / "scripts" / "measure_face_model.py"
+    out = subprocess.run(  # noqa: S603 - our own script, on our own photo folder
+        [sys.executable, str(script), str(TEST_IMAGES)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    ).stdout
+
+    assert "### Timing" in out
+    assert "Proposed starting thresholds" in out
+    for name in people:
+        assert name not in out

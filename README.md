@@ -34,4 +34,10 @@ The release zip, with Python and the built screens bundled so nothing needs inst
 cd ui; npm run format:check; npm run lint; npm run check; npm test
 ```
 
+With the models downloaded and volunteers' photos in `test_images/<person>/` (never committed), the `real_model` tests run with `.venv\Scripts\python -m pytest -m real_model`, and this prints the timing and accuracy report for issue #4:
+
+```powershell
+.venv\Scripts\python scripts\measure_face_model.py
+```
+
 Python tests drive the app's HTTP API in-process, with a fake Face Engine and a fake clock swapped in through FastAPI dependency overrides. They need no webcam and no model files. UI tests run components in a simulated browser. CI runs all of these on every pull request.

@@ -107,7 +107,7 @@ A change the **HOD** makes, with a reason, to an **Attendance Mark** in a closed
 _Avoid_: Edit, amendment, override
 
 **Liveness Check**:
-A test during scanning that the face belongs to a live person in front of the camera, not a photo or a screen.
+A test during scanning that the face belongs to a live person in front of the camera, not a photo or a screen. The **Student** looks at the camera, turns their head to one side and looks back, within a time limit and with the same face throughout. Only then is the face matched.
 _Avoid_: Anti-spoofing (as a user-facing term)
 
 **Attendance Rate**:

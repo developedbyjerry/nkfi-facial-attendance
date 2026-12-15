@@ -334,13 +334,24 @@ export type ClassSession = {
 };
 
 export type ScanResult =
-  "no_face" | "several_faces" | "not_recognised" | "marked" | "already_marked";
+  | "no_face"
+  | "several_faces"
+  | "checking_liveness"
+  | "liveness_failed"
+  | "not_recognised"
+  | "marked"
+  | "already_marked";
+
+/** Where the Liveness Check stands: face the camera, turn the head, face it again. */
+export type LivenessStep = "face_camera" | "turn_head" | "face_back";
 
 export type Scan = {
   result: ScanResult;
   student: MarkedStudent | null;
   present: number;
   expected: number;
+  /** Set while the Liveness Check is under way, or has just failed and starts again. */
+  liveness: { step: LivenessStep; failure: "timed_out" | "face_changed" | null } | null;
 };
 
 /** The Courses this laptop's Lecturer can open a Class Session for today. */

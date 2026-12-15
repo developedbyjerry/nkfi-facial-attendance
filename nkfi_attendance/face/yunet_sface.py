@@ -189,6 +189,9 @@ def _yaw(landmarks: np.ndarray) -> float:
     camera, negative turned to the Student's right. Good enough to see a head turn; the
     Liveness Check tunes its thresholds on real frames."""
     right_eye, left_eye, nose = landmarks[0], landmarks[1], landmarks[2]
-    eye_gap = float(np.linalg.norm(left_eye - right_eye)) or 1.0
-    offset = (nose[0] - (right_eye[0] + left_eye[0]) / 2) / eye_gap
+    eyes = left_eye - right_eye
+    eye_gap = float(np.linalg.norm(eyes)) or 1.0
+    # Along the line through the eyes, not the frame's x axis, so a tilted head or photo
+    # doesn't read as turned.
+    offset = float(np.dot(nose - (right_eye + left_eye) / 2, eyes)) / eye_gap**2
     return math.degrees(math.asin(max(-1.0, min(1.0, 2 * offset))))

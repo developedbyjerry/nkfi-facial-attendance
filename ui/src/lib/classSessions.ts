@@ -1,8 +1,17 @@
 /** What the Lecturer and the Student at the camera read while a Class Session runs. */
 
-import type { Scan } from "./api";
+import type { LivenessStep, Scan } from "./api";
 
-export type ScanNotice = { text: string; tone: "present" | "info" | "problem" };
+/** `step` is the Liveness Check's step under way, 1 to LIVENESS_STEPS. */
+export type ScanNotice = { text: string; tone: "present" | "info" | "problem"; step?: number };
+
+export const LIVENESS_STEPS = 3;
+
+const LIVENESS_PROMPTS: Record<LivenessStep, [string, number]> = {
+  face_camera: ["Look straight at the camera.", 1],
+  turn_head: ["Now turn your head to one side.", 2],
+  face_back: ["Now look back at the camera.", 3],
+};
 
 /** The line to show for one scanned frame, or null to keep showing the last one. */
 export function scanNotice(scan: Scan): ScanNotice | null {
@@ -14,6 +23,18 @@ export function scanNotice(scan: Scan): ScanNotice | null {
         : null;
     case "already_marked":
       return student ? { text: `${student.name} is already marked Present`, tone: "info" } : null;
+    case "checking_liveness": {
+      if (!scan.liveness) return null;
+      const [text, step] = LIVENESS_PROMPTS[scan.liveness.step];
+      return { text, tone: "info", step };
+    }
+    case "liveness_failed":
+      return scan.liveness?.failure === "timed_out"
+        ? { text: "Too slow. Look at the camera and turn your head again.", tone: "problem" }
+        : {
+            text: "A different face appeared. One Student at a time: start again.",
+            tone: "problem",
+          };
     case "several_faces":
       return {
         text: "One Student at a time: only one face in front of the camera.",
