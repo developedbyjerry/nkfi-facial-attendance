@@ -6,6 +6,7 @@
   import { onDestroy, onMount } from "svelte";
 
   import Camera from "../components/Camera.svelte";
+  import ScanPrompt from "../components/ScanPrompt.svelte";
   import {
     ApiError,
     closeClassSession,
@@ -21,7 +22,9 @@
   let { session: start, onDone }: { session: ClassSession; onDone: () => void } = $props();
 
   // A pause between frames keeps the laptop free for the preview, and the queue still moves.
+  // A shorter one during a Liveness Check catches the head at the height of its turn.
   const BETWEEN_FRAMES_MS = 300;
+  const DURING_LIVENESS_CHECK_MS = 80;
   const AFTER_ERROR_MS = 2000;
 
   // svelte-ignore state_referenced_locally
@@ -51,6 +54,7 @@
 
   async function scanUntilStopped(): Promise<void> {
     while (running && session.closed_at === null) {
+      let livenessUnderway = false;
       const frame = await camera?.frame();
       if (frame && running) {
         try {
@@ -62,13 +66,14 @@
           session.present = scan.present;
           session.expected = scan.expected;
           latest = scanNotice(scan) ?? latest;
+          livenessUnderway = scan.result === "checking_liveness";
         } catch (error) {
           say(errorText(error), "error");
           if (error instanceof ApiError && error.status === 409) return; // closed elsewhere
           await pause(AFTER_ERROR_MS);
         }
       }
-      await pause(BETWEEN_FRAMES_MS);
+      await pause(livenessUnderway ? DURING_LIVENESS_CHECK_MS : BETWEEN_FRAMES_MS);
     }
   }
 
@@ -110,12 +115,14 @@
     <Camera bind:this={camera} />
     <div class="side">
       <p class="hint">
-        Students step up one at a time and look at the camera. Each one is marked as soon as they
-        are recognised.
+        Students step up one at a time, look at the camera, turn their head to one side and look
+        back. That shows the camera a live face, not a photo. Each one is marked as soon as they are
+        recognised.
       </p>
-      <p class="latest {latest?.tone ?? 'waiting'}" role="status">
-        {latest?.text ?? `Waiting for the ${session.present > 0 ? "next" : "first"} Student.`}
-      </p>
+      <ScanPrompt
+        notice={latest}
+        waiting={`Waiting for the ${session.present > 0 ? "next" : "first"} Student.`}
+      />
     </div>
   </div>
 {/if}
@@ -193,50 +200,6 @@
 
   .side .hint {
     margin: 0;
-  }
-
-  /* What the camera last made of the Student in front of it. */
-  .latest {
-    margin: 0;
-    padding: 1rem 1.25rem;
-    border-left: 6px solid var(--rule);
-    background: var(--sheet);
-    font-family: var(--display);
-    font-size: 1.35rem;
-  }
-
-  .latest.present {
-    border-color: var(--green);
-    background: var(--green-wash);
-    color: var(--green-deep);
-    animation: arrive 0.4s ease-out;
-  }
-
-  .latest.info {
-    border-color: var(--navy);
-  }
-
-  .latest.problem {
-    border-color: var(--red);
-    background: var(--red-wash);
-    color: var(--red-ink);
-  }
-
-  .latest.waiting {
-    color: var(--muted);
-  }
-
-  @keyframes arrive {
-    from {
-      transform: translateY(-0.25rem);
-      opacity: 0.4;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .latest.present {
-      animation: none;
-    }
   }
 
   .line-note.present {

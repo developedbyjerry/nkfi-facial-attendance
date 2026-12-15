@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { countText, scanNotice, students } from "./classSessions";
 
 const NGOZI = { id: 1, matric_number: "ND/CS/24/001", name: "Ngozi Eze" };
-const counts = { present: 1, expected: 3 };
+const counts = { present: 1, expected: 3, liveness: null };
 
 describe("scanNotice", () => {
   it("names the Student marked Present", () => {
@@ -28,6 +28,33 @@ describe("scanNotice", () => {
     expect(scanNotice({ result: "not_recognised", student: null, ...counts })?.text).toMatch(
       /^Not recognised for this Course/,
     );
+  });
+
+  it.each([
+    ["face_camera", "Look straight at the camera.", 1],
+    ["turn_head", "Now turn your head to one side.", 2],
+    ["face_back", "Now look back at the camera.", 3],
+  ] as const)("prompts the Liveness Check's %s step with its progress", (step, text, done) => {
+    const scan = {
+      ...counts,
+      result: "checking_liveness" as const,
+      student: null,
+      liveness: { step, failure: null },
+    };
+    expect(scanNotice(scan)).toEqual({ text, tone: "info", step: done });
+  });
+
+  it.each([
+    ["timed_out", "Too slow. Look at the camera and turn your head again."],
+    ["face_changed", "A different face appeared. One Student at a time: start again."],
+  ] as const)("says why a Liveness Check failed (%s)", (failure, text) => {
+    const scan = {
+      ...counts,
+      result: "liveness_failed" as const,
+      student: null,
+      liveness: { step: "face_camera" as const, failure },
+    };
+    expect(scanNotice(scan)).toEqual({ text, tone: "problem" });
   });
 
   it("keeps the last notice when nobody is at the camera", () => {

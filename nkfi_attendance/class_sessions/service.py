@@ -3,7 +3,8 @@
 A Lecturer opens a Class Session for one of their Courses running today, with their Lecturer
 PIN, checked against the hash in the loaded Capture Pack. The Students registered on the
 Course at that moment are the ones it expects. Each camera frame goes through the Face
-Engine and the matcher, and a confident match marks that Student Present, once. Closing marks
+Engine; once the face passes the Liveness Check (#10), the matcher looks for it among the
+expected Students, and a confident match marks that Student Present, once. Closing marks
 every other expected Student Absent, and a closed Class Session never changes here again.
 
 Every mark is written as it happens, so an open Class Session survives a restart.
@@ -20,6 +21,7 @@ from nkfi_attendance.access.service import Access
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.devices.service import PackContents, PackCourseRun, PackStudent
 from nkfi_attendance.face.engine import FaceEngine
+from nkfi_attendance.face.liveness import LivenessChecks, Progress
 from nkfi_attendance.face.matcher import MatchRules, confident_match
 
 
@@ -78,7 +80,15 @@ class ClassSession:
         return sum(1 for s in self.students if s.status == "present")
 
 
-ScanResult = Literal["no_face", "several_faces", "not_recognised", "marked", "already_marked"]
+ScanResult = Literal[
+    "no_face",
+    "several_faces",
+    "checking_liveness",
+    "liveness_failed",
+    "not_recognised",
+    "marked",
+    "already_marked",
+]
 
 
 @dataclass(frozen=True)
@@ -86,6 +96,8 @@ class Scan:
     result: ScanResult
     student: ExpectedStudent | None
     session: ClassSession
+    # Set while the Liveness Check is under way or has just failed.
+    liveness: Progress | None = None
 
 
 def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
@@ -188,19 +200,28 @@ def scan(
     pack: PackContents,
     engine: FaceEngine,
     rules: MatchRules,
+    liveness: LivenessChecks,
     session_id: int,
     frame: bytes,
     now: datetime,
 ) -> Scan:
-    """Look for an expected Student in one camera frame, and mark them Present if found."""
+    """Follow one camera frame through the Liveness Check, and once it passes, look for an
+    expected Student and mark them Present if found."""
     session = get_class_session(db, pack, session_id)
     if session.closed_at is not None:
         raise Closed
     face = engine.observe(frame)
     if not face.found:
+        # The check carries on: a turned head can drop out of a frame or two.
         return Scan("no_face", None, session)
     if face.faces > 1:
+        liveness.forget(session_id)
         return Scan("several_faces", None, session)
+    progress = liveness.observe(session_id, face, now)
+    if progress.failure:
+        return Scan("liveness_failed", None, session, progress)
+    if not progress.passed:
+        return Scan("checking_liveness", None, session, progress)
     candidates = {
         s.id: [(v.model_version, v.vector) for v in student.vectors]
         for s in session.students

@@ -14,12 +14,14 @@ from nkfi_attendance.deps import (
     get_clock,
     get_db,
     get_face_engine,
+    get_liveness_checks,
     get_match_rules,
     loaded_pack,
     require_capture_device,
 )
 from nkfi_attendance.devices.service import PackContents
 from nkfi_attendance.face.engine import FaceEngine
+from nkfi_attendance.face.liveness import LivenessChecks
 from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.fields import Pin
 
@@ -156,13 +158,14 @@ async def scan(
     clock: ClockDep,
     engine: Annotated[FaceEngine, Depends(get_face_engine)],
     rules: Annotated[MatchRules, Depends(get_match_rules)],
+    liveness: Annotated[LivenessChecks, Depends(get_liveness_checks)],
 ):
     """One camera frame, as image bytes. Sent continuously while the Class Session runs."""
     frame = await request.body()
     if len(frame) > MAX_FRAME:
         raise HTTPException(413, "That camera frame is too large. Choose a smaller camera size")
     try:
-        result = service.scan(db, pack, engine, rules, session_id, frame, clock.now())
+        result = service.scan(db, pack, engine, rules, liveness, session_id, frame, clock.now())
     except service.NotFound:
         raise HTTPException(404, NOT_FOUND) from None
     except service.Closed:
@@ -172,11 +175,23 @@ async def scan(
         "student": student_json(result.student) if result.student else None,
         "present": result.session.present,
         "expected": result.session.expected,
+        "liveness": (
+            {"step": result.liveness.step, "failure": result.liveness.failure}
+            if result.liveness
+            else None
+        ),
     }
 
 
 @router.post("/class-sessions/{session_id}/close")
-def close(session_id: int, db: Db, pack: Pack, clock: ClockDep):
+def close(
+    session_id: int,
+    db: Db,
+    pack: Pack,
+    clock: ClockDep,
+    liveness: Annotated[LivenessChecks, Depends(get_liveness_checks)],
+):
+    liveness.forget(session_id)
     try:
         return session_json(service.close(db, pack, session_id, clock.now()))
     except service.NotFound:

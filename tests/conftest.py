@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from nkfi_attendance.app import create_app
 from nkfi_attendance.deps import get_clock, get_face_engine
 from nkfi_attendance.devices.keystore import PlainKeyStore
+from nkfi_attendance.face.liveness import LivenessRules
 from tests.fakes import FakeClock, FakeFaceEngine
 
 TEST_SCRYPT_COST = 2**4
@@ -24,7 +25,12 @@ def face_engine() -> FakeFaceEngine:
     return FakeFaceEngine()
 
 
-def machine(data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine) -> TestClient:
+def machine(
+    data_dir: Path,
+    clock: FakeClock,
+    face_engine: FakeFaceEngine,
+    liveness_rules: LivenessRules | None = None,
+) -> TestClient:
     """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing and no
     waiting for the disk keep the suite fast; test_access covers the production settings, and
     test_devices covers Windows DPAPI."""
@@ -33,6 +39,7 @@ def machine(data_dir: Path, clock: FakeClock, face_engine: FakeFaceEngine) -> Te
         scrypt_cost=TEST_SCRYPT_COST,
         durable_writes=False,
         key_store=PlainKeyStore(),
+        liveness_rules=liveness_rules,
     )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine

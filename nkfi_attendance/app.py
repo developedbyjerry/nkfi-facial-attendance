@@ -21,6 +21,7 @@ from nkfi_attendance.directory.routes import router as directory_router
 from nkfi_attendance.enrollment.routes import router as enrollment_router
 from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
+from nkfi_attendance.face.liveness import LivenessChecks, LivenessRules
 from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.machine.routes import router as machine_router
 
@@ -45,6 +46,7 @@ def create_app(
     enrollment_rules: EnrollmentRules | None = None,
     key_store: KeyStore | None = None,
     match_rules: MatchRules | None = None,
+    liveness_rules: LivenessRules | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
@@ -55,6 +57,7 @@ def create_app(
     app.state.key_store = key_store or default_key_store()
     app.state.match_rules = match_rules or MatchRules()
     app.state.opened_packs = OpenedPacks()
+    app.state.liveness_checks = LivenessChecks(liveness_rules or LivenessRules())
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):

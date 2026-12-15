@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nkfi_attendance.face.engine import FaceObservation
+from nkfi_attendance.face.liveness import LivenessRules
 from tests.api.test_devices import (
     CURRENT_SEMESTER,
     NEXT_SEMESTER,
@@ -25,14 +26,17 @@ from tests.conftest import machine
 OKAFORS_PIN = "5170"  # every Lecturer add_lecturer makes has this PIN
 
 
-def face(*vector: float, faces: int = 1) -> FaceObservation:
+def face(
+    *vector: float, faces: int = 1, yaw: float = 0.0, model_version: str = "fake-1"
+) -> FaceObservation:
     return FaceObservation(
         found=True,
-        model_version="fake-1",
+        model_version=model_version,
         box=(0, 0, 200, 240),
         score=0.95,
         faces=faces,
         sharpness=500,
+        yaw=yaw,
         vector=vector,
     )
 
@@ -69,9 +73,13 @@ def lecture(central_pc, hod, face_engine, capture_device) -> dict[str, int]:
     laptop = register_device(central_pc, hod, okafor)
     assert install_key(capture_device, laptop).status_code == 201
     assert load_pack(capture_device, build_pack(central_pc, hod, laptop["id"])).status_code == 200
-    face_engine.script("ngozi-at-camera", face(0.9, 0.1, 0.0, 0.0))
-    face_engine.script("ibrahim-at-camera", face(0.1, 0.95, 0.0, 0.0))
+    for who, vector in (("ngozi", (0.9, 0.1, 0.0, 0.0)), ("ibrahim", (0.1, 0.95, 0.0, 0.0))):
+        face_engine.script(f"{who}-at-camera", face(*vector))
+        face_engine.script(f"{who}-turned", face(*vector, yaw=35))
+    face_engine.script("ngozi-turned-left", face(0.9, 0.1, 0.0, 0.0, yaw=-35))
+    face_engine.script("ngozi-half-turned", face(0.9, 0.1, 0.0, 0.0, yaw=20))
     face_engine.script("stranger-at-camera", face(*STRANGER))
+    face_engine.script("stranger-turned", face(*STRANGER, yaw=35))
     face_engine.script("two-faces", face(*NGOZI, faces=2))
     return {
         "okafor": okafor,
@@ -235,19 +243,28 @@ def scan(device: TestClient, session: dict, frame: str) -> dict:
     return r.json()
 
 
+def turn_and_scan(device: TestClient, session: dict, who: str) -> dict:
+    """The Student faces the camera, turns their head and faces it again: the Liveness Check
+    passes on the last frame, which is then matched."""
+    scan(device, session, f"{who}-at-camera")
+    scan(device, session, f"{who}-turned")
+    return scan(device, session, f"{who}-at-camera")
+
+
 def test_a_confident_match_marks_the_student_present_with_their_name(
     capture_device, lecture, clock
 ):
     session = opened(capture_device, lecture)
     clock.advance(minutes=3)
 
-    scanned = scan(capture_device, session, "ngozi-at-camera")
+    scanned = turn_and_scan(capture_device, session, "ngozi")
 
     assert scanned == {
         "result": "marked",
         "student": {"id": lecture["ngozi"], "matric_number": "ND/CS/24/001", "name": "Ngozi Eze"},
         "present": 1,
         "expected": 3,
+        "liveness": None,
     }
     marks = capture_device.get(f"/api/class-sessions/{session['id']}").json()["marks"]
     assert [(m["student"]["name"], m["status"], m["marked_at"]) for m in marks] == [
@@ -259,10 +276,10 @@ def test_a_confident_match_marks_the_student_present_with_their_name(
 
 def test_a_student_already_marked_is_told_so_and_not_marked_twice(capture_device, lecture, clock):
     session = opened(capture_device, lecture)
-    scan(capture_device, session, "ngozi-at-camera")
+    turn_and_scan(capture_device, session, "ngozi")
     clock.advance(minutes=1)
 
-    scanned = scan(capture_device, session, "ngozi-at-camera")
+    scanned = turn_and_scan(capture_device, session, "ngozi")
 
     assert (scanned["result"], scanned["student"]["name"]) == ("already_marked", "Ngozi Eze")
     assert (scanned["present"], scanned["expected"]) == (1, 3)
@@ -276,9 +293,9 @@ def test_the_running_count_shows_marked_against_expected(capture_device, lecture
     counts = [
         (s["present"], s["expected"])
         for s in (
-            scan(capture_device, session, "ngozi-at-camera"),
-            scan(capture_device, session, "stranger-at-camera"),
-            scan(capture_device, session, "ibrahim-at-camera"),
+            turn_and_scan(capture_device, session, "ngozi"),
+            turn_and_scan(capture_device, session, "stranger"),
+            turn_and_scan(capture_device, session, "ibrahim"),
         )
     ]
 
@@ -290,7 +307,6 @@ def test_the_running_count_shows_marked_against_expected(capture_device, lecture
 @pytest.mark.parametrize(
     ("frame", "result"),
     [
-        ("stranger-at-camera", "not_recognised"),
         ("empty-hall", "no_face"),
         ("two-faces", "several_faces"),
     ],
@@ -303,14 +319,169 @@ def test_frames_without_one_known_face_mark_nobody(capture_device, lecture, fram
     assert (scanned["result"], scanned["student"], scanned["present"]) == (result, None, 0)
 
 
-def test_a_face_from_another_face_model_is_not_recognised(capture_device, lecture, face_engine):
+def test_a_face_nobody_enrolled_is_not_recognised(capture_device, lecture):
     session = opened(capture_device, lecture)
-    face_engine.script(
-        "ngozi-on-a-newer-model",
-        FaceObservation(found=True, model_version="fake-2", faces=1, vector=NGOZI),
+
+    scanned = turn_and_scan(capture_device, session, "stranger")
+
+    assert (scanned["result"], scanned["student"], scanned["present"]) == (
+        "not_recognised",
+        None,
+        0,
     )
 
-    assert scan(capture_device, session, "ngozi-on-a-newer-model")["result"] == "not_recognised"
+
+def test_a_face_from_another_face_model_is_not_recognised(capture_device, lecture, face_engine):
+    session = opened(capture_device, lecture)
+    face_engine.script("newer-at-camera", face(*NGOZI, model_version="fake-2"))
+    face_engine.script("newer-turned", face(*NGOZI, yaw=30, model_version="fake-2"))
+
+    assert turn_and_scan(capture_device, session, "newer")["result"] == "not_recognised"
+
+
+# --- Liveness Check (#10) -------------------------------------------------------------------
+
+
+def test_a_student_is_marked_only_after_turning_their_head_and_back(capture_device, lecture):
+    session = opened(capture_device, lecture)
+
+    steps = [
+        (r["result"], r["liveness"], r["present"])
+        for r in (
+            scan(capture_device, session, "ngozi-at-camera"),
+            scan(capture_device, session, "ngozi-half-turned"),
+            scan(capture_device, session, "ngozi-turned"),
+            scan(capture_device, session, "ngozi-at-camera"),
+        )
+    ]
+
+    assert steps == [
+        ("checking_liveness", {"step": "turn_head", "failure": None}, 0),
+        ("checking_liveness", {"step": "turn_head", "failure": None}, 0),
+        ("checking_liveness", {"step": "face_back", "failure": None}, 0),
+        ("marked", None, 1),
+    ]
+
+
+def test_turning_to_either_side_passes(capture_device, lecture):
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    scan(capture_device, session, "ngozi-turned-left")
+
+    assert scan(capture_device, session, "ngozi-at-camera")["result"] == "marked"
+
+
+def test_a_check_starts_only_once_the_face_looks_at_the_camera(capture_device, lecture):
+    """Otherwise a turned face could pass by just turning back."""
+    session = opened(capture_device, lecture)
+
+    first = scan(capture_device, session, "ngozi-turned")
+    second = scan(capture_device, session, "ngozi-at-camera")
+
+    assert (first["result"], first["liveness"]["step"]) == ("checking_liveness", "face_camera")
+    assert (second["result"], second["liveness"]["step"]) == ("checking_liveness", "turn_head")
+
+
+def test_a_face_that_stays_still_is_never_marked(capture_device, lecture, clock):
+    """A photo or a screen held up to the camera doesn't turn its head."""
+    session = opened(capture_device, lecture)
+
+    results = []
+    for _ in range(40):
+        results.append(scan(capture_device, session, "ngozi-at-camera")["result"])
+        clock.advance(seconds=0.5)
+
+    assert "marked" not in results
+    assert "liveness_failed" in results
+    assert capture_device.get(f"/api/class-sessions/{session['id']}").json()["present"] == 0
+
+
+def test_a_face_swapped_mid_turn_is_not_marked(capture_device, lecture):
+    """One face turns away and another looks back: neither has passed the check."""
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    scan(capture_device, session, "ngozi-turned")
+
+    swapped = scan(capture_device, session, "ibrahim-at-camera")
+
+    assert (swapped["result"], swapped["liveness"]["failure"]) == (
+        "liveness_failed",
+        "face_changed",
+    )
+    assert swapped["present"] == 0
+    # Ibrahim starts his own check from the beginning.
+    assert scan(capture_device, session, "ibrahim-at-camera")["liveness"]["step"] == "turn_head"
+
+
+def test_a_turned_face_need_not_look_like_the_front_of_it(capture_device, lecture, face_engine):
+    """Face vectors drift as a head turns, so identity is compared only facing the camera."""
+    session = opened(capture_device, lecture)
+    face_engine.script("ngozi-in-profile", face(0.2, 0.5, 0.8, 0.0, yaw=50))  # 0.26 alike
+    scan(capture_device, session, "ngozi-at-camera")
+
+    assert scan(capture_device, session, "ngozi-in-profile")["liveness"]["step"] == "face_back"
+    assert scan(capture_device, session, "ngozi-at-camera")["result"] == "marked"
+
+
+def test_the_next_student_starts_afresh_when_the_last_one_walked_away_mid_check(
+    capture_device, lecture, clock
+):
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    scan(capture_device, session, "ngozi-turned")
+    clock.advance(seconds=1)
+    scan(capture_device, session, "empty-hall")
+    clock.advance(seconds=2)
+
+    next_student = scan(capture_device, session, "ibrahim-at-camera")
+
+    assert (next_student["result"], next_student["liveness"]) == (
+        "checking_liveness",
+        {"step": "turn_head", "failure": None},
+    )
+
+
+def test_a_turn_that_takes_too_long_is_not_marked(capture_device, lecture, clock):
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    for _ in range(8):  # turning slowly, never far enough, for the whole 8 seconds
+        clock.advance(seconds=1)
+        scan(capture_device, session, "ngozi-half-turned")
+    clock.advance(seconds=1)
+
+    late = scan(capture_device, session, "ngozi-turned")
+
+    assert (late["result"], late["liveness"]["failure"]) == ("liveness_failed", "timed_out")
+    assert scan(capture_device, session, "ngozi-at-camera")["result"] == "checking_liveness"
+    assert capture_device.get(f"/api/class-sessions/{session['id']}").json()["present"] == 0
+
+
+def test_two_faces_start_the_check_again(capture_device, lecture):
+    session = opened(capture_device, lecture)
+    scan(capture_device, session, "ngozi-at-camera")
+    scan(capture_device, session, "ngozi-turned")
+    assert scan(capture_device, session, "two-faces")["result"] == "several_faces"
+
+    assert scan(capture_device, session, "ngozi-at-camera")["liveness"]["step"] == "turn_head"
+
+
+def test_a_capture_device_can_ask_for_a_wider_turn_and_allow_longer_for_it(
+    tmp_path, clock, face_engine, capture_device, lecture
+):
+    """A Capture Device that wants a wider turn, and allows longer for it."""
+    rules = LivenessRules(turned_degrees=40, time_limit_seconds=20)
+    with machine(tmp_path / "capture-device", clock, face_engine, liveness_rules=rules) as strict:
+        session = opened(strict, lecture)
+        scan(strict, session, "ngozi-at-camera")
+        for _ in range(12):
+            clock.advance(seconds=1)
+            scan(strict, session, "ngozi-half-turned")
+
+        assert scan(strict, session, "ngozi-turned")["liveness"]["step"] == "turn_head"  # 35° < 40°
+
+        face_engine.script("ngozi-turned-far", face(0.9, 0.1, 0.0, 0.0, yaw=45))
+        assert scan(strict, session, "ngozi-turned-far")["liveness"]["step"] == "face_back"
+        assert scan(strict, session, "ngozi-at-camera")["result"] == "marked"
 
 
 def test_a_student_not_registered_on_the_course_is_not_marked(
@@ -323,19 +494,19 @@ def test_a_student_not_registered_on_the_course_is_not_marked(
     load_pack(capture_device, build_pack(central_pc, hod, lecture["laptop"]))
     session = opened(capture_device, lecture)
 
-    scanned = scan(capture_device, session, "ngozi-at-camera")
+    scanned = turn_and_scan(capture_device, session, "ngozi")
 
     assert (scanned["result"], scanned["expected"]) == ("not_recognised", 2)
 
 
 def test_two_class_sessions_of_one_course_on_one_day_are_separate(capture_device, lecture, clock):
     first = opened(capture_device, lecture)
-    scan(capture_device, first, "ngozi-at-camera")
+    turn_and_scan(capture_device, first, "ngozi")
     capture_device.post(f"/api/class-sessions/{first['id']}/close")
     clock.advance(hours=2)
 
     second = opened(capture_device, lecture)
-    scanned = scan(capture_device, second, "ngozi-at-camera")
+    scanned = turn_and_scan(capture_device, second, "ngozi")
 
     assert second["id"] != first["id"]
     assert second["opened_at"] == "2027-01-11T10:00:00+00:00"
@@ -350,7 +521,7 @@ def test_two_class_sessions_of_one_course_on_one_day_are_separate(capture_device
 
 def test_closing_marks_every_unmarked_registered_student_absent(capture_device, lecture, clock):
     session = opened(capture_device, lecture)
-    scan(capture_device, session, "ibrahim-at-camera")
+    turn_and_scan(capture_device, session, "ibrahim")
     clock.advance(minutes=50)
 
     r = capture_device.post(f"/api/class-sessions/{session['id']}/close")
@@ -397,7 +568,7 @@ def test_an_open_class_session_survives_an_app_restart_with_its_marks(
     tmp_path, clock, face_engine, capture_device, lecture
 ):
     session = opened(capture_device, lecture)
-    scan(capture_device, session, "ngozi-at-camera")
+    turn_and_scan(capture_device, session, "ngozi")
 
     with machine(tmp_path / "capture-device", clock, face_engine) as restarted:
         carried_on = restarted.get("/api/class-sessions/open").json()
@@ -407,4 +578,4 @@ def test_an_open_class_session_survives_an_app_restart_with_its_marks(
             ("Ibrahim Sani", None),
             ("Kemi Ajayi", None),
         ]
-        assert scan(restarted, carried_on, "ibrahim-at-camera")["present"] == 2
+        assert turn_and_scan(restarted, carried_on, "ibrahim")["present"] == 2
