@@ -23,7 +23,7 @@ Phones join later as another kind of Capture Device with the same handover. They
 
 1. **Semester setup (HOD, on the Central PC).** Define the Semester's dates and Courses, assign a Lecturer to each Course, and create Course Registrations. Registrations are pre-filled from Department and Level and can be edited, so carryover Students fit. The General Studies HOD registers Students from every Department onto General Studies Courses. HODs also create Lecturer profiles (each with a Lecturer PIN), register Capture Devices, and promote Students from ND I to ND II in bulk with individual exceptions.
 2. **Face Enrollment (HOD, on the Central PC only).** Check the Student's school ID card against their Matric Number, record their consent, then capture 3 or more snapshots. Each snapshot's face vector is stored separately, together with the enrollment photo. More snapshots can be added later.
-3. **Class Session (Lecturer, on a Capture Device).** The Lecturer opens a Class Session for a Course using their Lecturer PIN. Students come to the laptop one at a time. Each passes a Liveness Check (blink or head turn) and is recognised continuously, with no button press.
+3. **Class Session (Lecturer, on a Capture Device).** The Lecturer opens a Class Session for a Course using their Lecturer PIN. Students come to the laptop one at a time. The browser UI captures the camera and sends frames to the app. Each Student passes a Liveness Check (a head turn) and is recognised continuously, with no button press.
    - A confident match is marked Present automatically.
    - A borderline or ambiguous match shows the enrolled photo for the Lecturer to confirm.
    - A Student already marked in this Class Session is not marked twice.
@@ -40,7 +40,7 @@ Phones join later as another kind of Capture Device with the same handover. They
 
 - **Users:** Lecturers, who run Class Sessions on Capture Devices. HODs, one per Department including General Studies, who manage their Department on the Central PC. About 500 ND I and ND II Students.
 - **Hardware:** The Central PC as above. Capture Device laptops (Core i3 or better, 8 GB RAM) with a webcam or a USB-tethered Android camera, plus a USB ring light. A USB drive for backups.
-- **Software:** A Python backend (FastAPI, SQLite, OpenCV, onnxruntime, Pandas/OpenPyXL, plus a PDF library) serving a vanilla JS/HTML5 UI on `localhost`. One ArcFace-family ONNX recognition model with RetinaFace/SCRFD-style detection, used on every device ([ADR-0002](../docs/adr/0002-one-onnx-face-model-across-all-devices.md)). Supabase is optional and for backup only.
+- **Software:** A Python backend (FastAPI, SQLite, OpenCV, onnxruntime, Pandas/OpenPyXL, plus a PDF library) serving a vanilla JS/HTML5 UI on `localhost`. OpenCV Zoo's YuNet detector and SFace recogniser (ONNX, MIT and Apache-2.0 licences), used on every device behind a single Face Engine boundary ([ADR-0002](../docs/adr/0002-yunet-sface-one-face-model-on-every-device.md)). InsightFace ArcFace is the upgrade path if a licence is granted and the pilot needs it. Supabase is optional and for backup only.
 
 ## 4. Constraints
 
@@ -59,7 +59,8 @@ Phones join later as another kind of Capture Device with the same handover. They
 - [ ] A tampered Session File is rejected at import, and a re-imported one changes nothing.
 - [ ] The Semester summary (Excel and PDF) flags every Student below 75% Attendance Rate per Course, and shows Manual Marks, Corrections, Paper Class Sessions and timing flags.
 - [ ] Every exported sheet's Verification Code can be checked on the Central PC.
-- [ ] An automated `pytest` suite, using mock face images and no live webcam, covers Face Enrollment, matching, duplicate prevention, Session File signing and import, the Attendance Rate rules and Excel/PDF generation.
+- [ ] An automated `pytest` suite, driving the app's API with a fake Face Engine and no live webcam, covers Face Enrollment, matching, duplicate prevention, Session File signing and import, the Attendance Rate rules and Excel/PDF generation.
+- [ ] Tests against the real model read face photos from a local folder that is never committed (the repo is public), and skip when it's absent.
 - [ ] **Pilot gate before rollout.** One consenting class in its real hall for about 2 weeks, with zero wrong-person matches and at least 95% of Students recognised without a Manual Mark.
 
 ## 6. Out of Scope for v1 (Known Limits)
