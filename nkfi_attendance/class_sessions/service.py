@@ -44,10 +44,11 @@ Status = Literal["present", "absent"]
 
 
 @dataclass(frozen=True)
-class Mark:
-    """An expected Student and their Attendance Mark, if they have one yet."""
+class ExpectedStudent:
+    """A Student the Class Session expects, with their Attendance Mark once they have one:
+    `status` is None until they are marked."""
 
-    student_id: int
+    id: int
     matric_number: str
     name: str
     status: Status | None
@@ -66,15 +67,15 @@ class ClassSession:
     lecturer_name: str
     opened_at: datetime
     closed_at: datetime | None
-    marks: tuple[Mark, ...]
+    students: tuple[ExpectedStudent, ...]
 
     @property
     def expected(self) -> int:
-        return len(self.marks)
+        return len(self.students)
 
     @property
     def present(self) -> int:
-        return sum(1 for m in self.marks if m.status == "present")
+        return sum(1 for s in self.students if s.status == "present")
 
 
 ScanResult = Literal["no_face", "several_faces", "not_recognised", "marked", "already_marked"]
@@ -83,13 +84,20 @@ ScanResult = Literal["no_face", "several_faces", "not_recognised", "marked", "al
 @dataclass(frozen=True)
 class Scan:
     result: ScanResult
-    student: Mark | None
+    student: ExpectedStudent | None
     session: ClassSession
 
 
-def offered_courses(pack: PackContents, today: date) -> list[PackCourseRun]:
+def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
     """The Lecturer's Courses whose Semester is running today."""
+    today = _local_date(now)
     return [c for c in pack.courses if c.starts_on <= today <= c.ends_on]
+
+
+def _local_date(now: datetime) -> date:
+    """Today on this laptop's own clock (Lokoja is UTC+1): just after midnight it is
+    already the next day there, though not yet in UTC."""
+    return now.astimezone().date()
 
 
 def open_class_session(
@@ -107,7 +115,7 @@ def open_class_session(
     run = next(
         (
             c
-            for c in offered_courses(pack, now.date())
+            for c in offered_courses(pack, now)
             if (c.semester_id, c.course_id) == (semester_id, course_id)
         ),
         None,
@@ -169,7 +177,9 @@ def get_class_session(db: Database, pack: PackContents, session_id: int) -> Clas
         row["lecturer_name"],
         datetime.fromisoformat(row["opened_at"]),
         datetime.fromisoformat(row["closed_at"]) if row["closed_at"] else None,
-        tuple(sorted((_mark(m, pack.students.get(m["student_id"])) for m in marks), key=_order)),
+        tuple(
+            sorted((_expected(m, pack.students.get(m["student_id"])) for m in marks), key=_order)
+        ),
     )
 
 
@@ -192,9 +202,9 @@ def scan(
     if face.faces > 1:
         return Scan("several_faces", None, session)
     candidates = {
-        m.student_id: [(v.model_version, v.vector) for v in student.vectors]
-        for m in session.marks
-        if (student := pack.students.get(m.student_id))
+        s.id: [(v.model_version, v.vector) for v in student.vectors]
+        for s in session.students
+        if (student := pack.students.get(s.id))
     }
     match = confident_match(face, candidates, rules)
     if match is None:
@@ -206,7 +216,7 @@ def scan(
             (session_id, match.student_id, now.isoformat()),
         ).rowcount
     session = get_class_session(db, pack, session_id)
-    student = next(m for m in session.marks if m.student_id == match.student_id)
+    student = next(s for s in session.students if s.id == match.student_id)
     return Scan("marked" if added else "already_marked", student, session)
 
 
@@ -237,8 +247,8 @@ def _open_row(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM class_sessions WHERE closed_at IS NULL").fetchone()
 
 
-def _mark(row: sqlite3.Row, student: PackStudent | None) -> Mark:
-    return Mark(
+def _expected(row: sqlite3.Row, student: PackStudent | None) -> ExpectedStudent:
+    return ExpectedStudent(
         row["student_id"],
         student.matric_number if student else "",
         student.name if student else "A Student no longer in the Capture Pack",
@@ -247,5 +257,5 @@ def _mark(row: sqlite3.Row, student: PackStudent | None) -> Mark:
     )
 
 
-def _order(mark: Mark) -> tuple[str, int]:
-    return (mark.matric_number, mark.student_id)
+def _order(student: ExpectedStudent) -> tuple[str, int]:
+    return (student.matric_number, student.id)

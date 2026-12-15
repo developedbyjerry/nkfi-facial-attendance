@@ -6,8 +6,15 @@
   import { onDestroy, onMount } from "svelte";
 
   import Camera from "../components/Camera.svelte";
-  import { ApiError, closeClassSession, errorText, scanFrame, type ClassSession } from "../lib/api";
-  import { countText, scanNotice, type ScanNotice } from "../lib/classSessions";
+  import {
+    ApiError,
+    closeClassSession,
+    errorText,
+    getClassSession,
+    scanFrame,
+    type ClassSession,
+  } from "../lib/api";
+  import { countText, scanNotice, students, type ScanNotice } from "../lib/classSessions";
   import { formatDateTime, formatTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
 
@@ -24,6 +31,7 @@
   let confirming = $state(false);
   let busy = $state(false);
   let running = true;
+  let looping = false; // a scanning loop is going: never start a second
 
   const isOpen = $derived(session.closed_at === null);
   const unmarked = $derived(session.marks.filter((m) => m.status === null).length);
@@ -32,17 +40,24 @@
 
   /** Send the camera's picture, wait for the answer, pause, repeat: never two at once. */
   async function scanContinuously(): Promise<void> {
+    if (looping) return;
+    looping = true;
+    try {
+      await scanUntilStopped();
+    } finally {
+      looping = false;
+    }
+  }
+
+  async function scanUntilStopped(): Promise<void> {
     while (running && session.closed_at === null) {
       const frame = await camera?.frame();
       if (frame && running) {
         try {
           const scan = await scanFrame(session.id, frame);
-          if (scan.result === "marked" && scan.student) {
-            const id = scan.student.id;
-            const at = new Date().toISOString();
-            session.marks = session.marks.map((m) =>
-              m.student.id === id ? { ...m, status: "present", marked_at: at } : m,
-            );
+          if (scan.result === "marked") {
+            // The register shows the time the laptop recorded, not this browser's.
+            session = await getClassSession(session.id);
           }
           session.present = scan.present;
           session.expected = scan.expected;
@@ -132,11 +147,11 @@
     <button type="button" onclick={onDone}>Back to this laptop</button>
   {:else if confirming}
     <p class="hint confirm">
-      Closing marks {unmarked} Student{unmarked === 1 ? "" : "s"} Absent. A closed Class Session can't
-      be opened again on this laptop.
+      Closing marks {students(unmarked)} Absent. A closed Class Session can't be opened again on this
+      laptop.
     </p>
     <button type="button" class="danger" onclick={close} disabled={busy}>
-      Close and mark {unmarked} Student{unmarked === 1 ? "" : "s"} Absent
+      Close and mark {students(unmarked)} Absent
     </button>
     <button type="button" class="quiet" onclick={() => (confirming = false)} disabled={busy}>
       Keep scanning

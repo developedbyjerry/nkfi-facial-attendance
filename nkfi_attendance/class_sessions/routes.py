@@ -14,16 +14,14 @@ from nkfi_attendance.deps import (
     get_clock,
     get_db,
     get_face_engine,
-    get_key_store,
     get_match_rules,
-    get_opened_packs,
+    loaded_pack,
     require_capture_device,
 )
-from nkfi_attendance.devices import service as devices
-from nkfi_attendance.devices.keystore import KeyStore
-from nkfi_attendance.devices.service import OpenedPacks, PackContents
+from nkfi_attendance.devices.service import PackContents
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.face.matcher import MatchRules
+from nkfi_attendance.fields import Pin
 
 router = APIRouter(
     prefix="/api", tags=["class sessions"], dependencies=[Depends(require_capture_device)]
@@ -37,57 +35,54 @@ NOT_FOUND = "There's no such Class Session on this laptop"
 CLOSED = "This Class Session is closed. A closed Class Session can't be changed on this laptop"
 
 
-def loaded_pack(
-    db: Db,
-    store: Annotated[KeyStore, Depends(get_key_store)],
-    packs: Annotated[OpenedPacks, Depends(get_opened_packs)],
-) -> PackContents:
-    try:
-        return packs.contents(db, store)
-    except devices.NoPack:
-        raise HTTPException(
-            409, "Load this laptop's Capture Pack first, then open a Class Session"
-        ) from None
-    except devices.KeyUnreadable:
-        raise HTTPException(
-            409,
-            "Windows won't unlock this laptop's Device Key for this Windows account. Ask the"
-            " HOD to register the laptop again, then install the new Device Key",
-        ) from None
-
-
 Pack = Annotated[PackContents, Depends(loaded_pack)]
 
 
 class OpenRequest(BaseModel):
     semester_id: int
     course_id: int
-    pin: str
+    pin: Pin
+
+
+def course_json(
+    semester_id: int, semester_name: str, course_id: int, code: str, title: str
+) -> dict[str, object]:
+    """Which Course, in which Semester: the same shape wherever a Course is shown."""
+    return {
+        "semester": {"id": semester_id, "name": semester_name},
+        "course": {"id": course_id, "code": code, "title": title},
+    }
 
 
 def session_json(session: service.ClassSession) -> dict[str, object]:
     return {
         "id": session.id,
-        "semester": {"id": session.semester_id, "name": session.semester_name},
-        "course": {
-            "id": session.course_id,
-            "code": session.course_code,
-            "title": session.course_title,
-        },
+        **course_json(
+            session.semester_id,
+            session.semester_name,
+            session.course_id,
+            session.course_code,
+            session.course_title,
+        ),
         "lecturer": {"id": session.lecturer_id, "name": session.lecturer_name},
         "opened_at": session.opened_at.isoformat(),
         "closed_at": session.closed_at.isoformat() if session.closed_at else None,
         "present": session.present,
         "expected": session.expected,
-        "marks": [mark_json(m) for m in session.marks],
+        "marks": [mark_json(s) for s in session.students],
     }
 
 
-def mark_json(mark: service.Mark) -> dict[str, object]:
+def student_json(student: service.ExpectedStudent) -> dict[str, object]:
+    return {"id": student.id, "matric_number": student.matric_number, "name": student.name}
+
+
+def mark_json(student: service.ExpectedStudent) -> dict[str, object]:
+    """An expected Student and their Attendance Mark, or null status until they have one."""
     return {
-        "student": {"id": mark.student_id, "matric_number": mark.matric_number, "name": mark.name},
-        "status": mark.status,
-        "marked_at": mark.marked_at.isoformat() if mark.marked_at else None,
+        "student": student_json(student),
+        "status": student.status,
+        "marked_at": student.marked_at.isoformat() if student.marked_at else None,
     }
 
 
@@ -96,11 +91,10 @@ def offered_courses(pack: Pack, clock: ClockDep):
     """The Courses this laptop's Lecturer can open a Class Session for today."""
     return [
         {
-            "semester": {"id": c.semester_id, "name": c.semester_name},
-            "course": {"id": c.course_id, "code": c.code, "title": c.title},
+            **course_json(c.semester_id, c.semester_name, c.course_id, c.code, c.title),
             "students": len(c.student_ids),
         }
-        for c in service.offered_courses(pack, clock.now().date())
+        for c in service.offered_courses(pack, clock.now())
     ]
 
 
@@ -175,7 +169,7 @@ async def scan(
         raise HTTPException(409, CLOSED) from None
     return {
         "result": result.result,
-        "student": mark_json(result.student)["student"] if result.student else None,
+        "student": student_json(result.student) if result.student else None,
         "present": result.session.present,
         "expected": result.session.expected,
     }

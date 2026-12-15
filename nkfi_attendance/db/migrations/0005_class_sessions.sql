@@ -37,8 +37,8 @@ CREATE TABLE attendance_marks (
         REFERENCES expected_students (class_session_id, student_id)
 );
 
--- Wrong Lecturer PINs typed on this Capture Device (one row), for the lockout. The PIN's
--- hash itself stays in the encrypted Capture Pack.
+-- Access, on a Capture Device: wrong Lecturer PINs typed here (one row), for the lockout.
+-- The PIN's hash itself stays in the encrypted Capture Pack. Only access/service.py uses it.
 CREATE TABLE lecturer_pin_attempts (
     one             INTEGER PRIMARY KEY CHECK (one = 1),
     failed_attempts INTEGER NOT NULL DEFAULT 0,

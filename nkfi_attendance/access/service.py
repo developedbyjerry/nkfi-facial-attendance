@@ -81,7 +81,9 @@ _LECTURER_PINS = _PinTable(
 # On a Capture Device: the Lecturer PIN's hash comes from the Capture Pack, and only the
 # wrong attempts are kept here.
 _DEVICE_LECTURER_PIN = _PinTable(
-    select="SELECT failed_attempts, locked_until FROM lecturer_pin_attempts WHERE one = ?",
+    # No hash here: NULL never verifies, so the pack's hash must be passed to _check_pin.
+    select="SELECT NULL AS pin_hash, failed_attempts, locked_until"
+    " FROM lecturer_pin_attempts WHERE one = ?",
     reset="UPDATE lecturer_pin_attempts SET failed_attempts = 0, locked_until = NULL WHERE one = ?",
     lock="UPDATE lecturer_pin_attempts SET failed_attempts = 0, locked_until = ? WHERE one = ?",
     count="UPDATE lecturer_pin_attempts SET failed_attempts = ? WHERE one = ?",

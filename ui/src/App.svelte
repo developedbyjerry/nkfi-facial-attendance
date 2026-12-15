@@ -5,6 +5,7 @@
   import Masthead from "./components/Masthead.svelte";
   import Notice from "./components/Notice.svelte";
   import {
+    ApiError,
     errorText,
     getOpenClassSession,
     getSetup,
@@ -72,7 +73,11 @@
     }
     if (role === "capture_device") {
       // Carry on with a Class Session left open, say by a restart mid-lecture.
-      const session = await getOpenClassSession().catch(() => null);
+      // A laptop without its Device Key or Capture Pack is refused (409): it has none open.
+      const session = await getOpenClassSession().catch((error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 409)) say(errorText(error), "error");
+        return null;
+      });
       screen = session ? { name: "class-session", session } : { name: "capture-device" };
       return;
     }

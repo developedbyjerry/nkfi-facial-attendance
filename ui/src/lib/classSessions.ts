@@ -29,6 +29,11 @@ export function scanNotice(scan: Scan): ScanNotice | null {
   }
 }
 
+/** "1 Student", "3 Students". */
+export function students(count: number): string {
+  return `${count} Student${count === 1 ? "" : "s"}`;
+}
+
 export function countText(present: number, expected: number): string {
-  return `${present} of ${expected} Student${expected === 1 ? "" : "s"} marked Present`;
+  return `${present} of ${students(expected)} marked Present`;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countText, scanNotice } from "./classSessions";
+import { countText, scanNotice, students } from "./classSessions";
 
 const NGOZI = { id: 1, matric_number: "ND/CS/24/001", name: "Ngozi Eze" };
 const counts = { present: 1, expected: 3 };
@@ -39,5 +39,12 @@ describe("countText", () => {
   it("counts Students marked Present against those expected", () => {
     expect(countText(12, 50)).toBe("12 of 50 Students marked Present");
     expect(countText(1, 1)).toBe("1 of 1 Student marked Present");
+  });
+});
+
+describe("students", () => {
+  it("counts Students in words", () => {
+    expect(students(1)).toBe("1 Student");
+    expect(students(3)).toBe("3 Students");
   });
 });

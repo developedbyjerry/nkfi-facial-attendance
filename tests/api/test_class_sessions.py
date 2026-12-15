@@ -131,6 +131,15 @@ def test_a_wrong_lecturer_pin_opens_nothing(capture_device, lecture):
     assert capture_device.get("/api/class-sessions/open").json() is None
 
 
+def test_a_pin_that_is_not_four_digits_is_refused_without_counting_as_wrong(
+    capture_device, lecture
+):
+    for _ in range(5):
+        assert open_session(capture_device, lecture, pin="51a").status_code == 422
+
+    assert open_session(capture_device, lecture).status_code == 201
+
+
 def test_repeated_wrong_lecturer_pins_lock_the_laptop_for_a_while(capture_device, lecture, clock):
     for _ in range(5):
         open_session(capture_device, lecture, pin="0000")

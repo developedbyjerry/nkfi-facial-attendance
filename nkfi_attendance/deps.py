@@ -8,8 +8,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
+from nkfi_attendance.devices import service as devices
 from nkfi_attendance.devices.keystore import KeyStore
-from nkfi_attendance.devices.service import OpenedPacks
+from nkfi_attendance.devices.service import OpenedPacks, PackContents
 from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.face.matcher import MatchRules
@@ -34,10 +35,6 @@ def get_match_rules(request: Request) -> MatchRules:
     return request.app.state.match_rules
 
 
-def get_opened_packs(request: Request) -> OpenedPacks:
-    return request.app.state.opened_packs
-
-
 def get_db(request: Request) -> Database:
     return request.app.state.db
 
@@ -48,6 +45,27 @@ def get_scrypt_cost(request: Request) -> int:
 
 def get_key_store(request: Request) -> KeyStore:
     return request.app.state.key_store
+
+
+def loaded_pack(
+    request: Request,
+    db: Database = Depends(get_db),
+    store: KeyStore = Depends(get_key_store),
+) -> PackContents:
+    """On a Capture Device: the loaded Capture Pack, opened with the Device Key."""
+    packs: OpenedPacks = request.app.state.opened_packs
+    try:
+        return packs.contents(db, store)
+    except devices.NoPack:
+        raise HTTPException(
+            409, "Load this laptop's Capture Pack first, then open a Class Session"
+        ) from None
+    except devices.KeyUnreadable:
+        raise HTTPException(
+            409,
+            "Windows won't unlock this laptop's Device Key for this Windows account. Ask the"
+            " HOD to register the laptop again, then install the new Device Key",
+        ) from None
 
 
 def get_access(
