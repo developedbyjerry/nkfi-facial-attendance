@@ -20,6 +20,7 @@
     type OfferedCourse,
     type ThisDevice,
   } from "../lib/api";
+  import { students } from "../lib/classSessions";
   import { formatDateTime } from "../lib/dates";
   import { toBase64 } from "../lib/devices";
   import { say } from "../lib/notice.svelte";
@@ -129,7 +130,13 @@
   {#if pack}
     <form class="open-session" onsubmit={open} autocomplete="off">
       <h2>Open a Class Session</h2>
-      {#if offered.length === 0}
+      {#if pack.courses.length === 0}
+        <p class="empty">
+          This Capture Pack holds no Courses for {device.lecturer.name}, so there's nothing to open.
+          On the Central PC, the HOD gives {device.lecturer.name} a Course in a Semester that hasn't ended,
+          registers its Students, then saves a new Capture Pack. Load it below.
+        </p>
+      {:else if offered.length === 0}
         <p class="empty">
           None of {device.lecturer.name}'s Courses runs today. A Course is offered from its
           Semester's first day to its last.
@@ -142,7 +149,7 @@
           placeholder="Choose the Course"
           options={offered.map((o, i) => ({
             value: i,
-            label: `${o.course.code} ${o.course.title}, ${o.semester.name} (${o.students} Students)`,
+            label: `${o.course.code} ${o.course.title}, ${o.semester.name} (${students(o.students)})`,
           }))}
           bind:value={chosen}
         />
@@ -167,7 +174,7 @@
             {course.code}
             {course.title}<span class="line-detail">{course.semester}</span>
           </span>
-          <span class="line-note">{course.students} Students</span>
+          <span class="line-note">{students(course.students)}</span>
         </li>
       {:else}
         <li><span class="line-name">No Courses assigned to {device.lecturer.name}</span></li>

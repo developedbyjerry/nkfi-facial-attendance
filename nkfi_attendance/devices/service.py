@@ -139,16 +139,26 @@ def revoke(db: Database, department: str, device_id: int, now: datetime) -> None
         )
 
 
+@dataclass(frozen=True)
+class BuiltPack:
+    """A Capture Pack's file, and how much it holds: so the HOD hears of an empty one."""
+
+    content: bytes
+    courses: int
+    students: int
+
+
 def build_pack(
     db: Database, access: Access, department: str, device_id: int, now: datetime
-) -> bytes:
+) -> BuiltPack:
     """The device's next Capture Pack: a plain header and an encrypted body."""
     with db.connect() as conn:
         row = _own_device(conn, department, device_id)
     device = _device(row, directory.own_lecturer(db, department, row["lecturer_id"]))
     if device.revoked_at is not None:
         raise Revoked(device.revoked_at)
-    body = _pack_body(db, department, device.lecturer, now)
+    taught = directory.courses_taught_by(db, department, device.lecturer.id, now.date())
+    body = _pack_body(db, department, device.lecturer, taught)
     # So the laptop can check the Lecturer PIN offline. Only its salted hash travels, inside
     # the encryption; a PIN changed later reaches the laptop with its next pack.
     body["lecturer_pin_hash"] = access.lecturer_pin_hash(device.lecturer.id)
@@ -166,15 +176,16 @@ def build_pack(
     }
     key = crypto.pack_key(row["device_key"])
     nonce, ciphertext = crypto.seal(key, json.dumps(body).encode(), _canonical(header))
-    return json.dumps({**header, "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)}).encode()
+    content = json.dumps({**header, "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)})
+    students = {s.id for t in taught for s in t.students}
+    return BuiltPack(content.encode(), len(taught), len(students))
 
 
 def _pack_body(
-    db: Database, department: str, lecturer: Lecturer, now: datetime
+    db: Database, department: str, lecturer: Lecturer, taught: list[directory.TaughtCourse]
 ) -> dict[str, object]:
-    """Everything the laptop will need: the Lecturer's Courses in Semesters not yet ended,
-    the Students registered on them, and those Students' face data."""
-    taught = directory.courses_taught_by(db, department, lecturer.id, now.date())
+    """Everything the laptop will need: the Lecturer's Courses in Semesters not yet ended
+    (`taught`), the Students registered on them, and those Students' face data."""
     students = {s.id: s for t in taught for s in t.students}
     faces = enrollment.face_data(db, students)
 

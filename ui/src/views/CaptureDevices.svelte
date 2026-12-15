@@ -16,7 +16,7 @@
     type Registration,
   } from "../lib/api";
   import { formatDateTime } from "../lib/dates";
-  import { fileFor, fromBase64, saveFile } from "../lib/devices";
+  import { fileFor, fromBase64, packSavedMessage, saveFile } from "../lib/devices";
   import { say } from "../lib/notice.svelte";
 
   let { onBack }: { onBack: () => void } = $props();
@@ -71,10 +71,16 @@
 
   const savePack = (device: CaptureDevice) =>
     run(async () => {
-      saveFile(fileFor(device.name, "pack"), await buildCapturePack(device.id));
-      say(
-        `Capture Pack ${device.packs_built + 1} for ${device.name} saved. Copy it to USB and load it on the laptop.`,
-      );
+      const pack = await buildCapturePack(device.id);
+      saveFile(fileFor(device.name, "pack"), pack.file);
+      const message = packSavedMessage({
+        name: device.name,
+        lecturer: device.lecturer.name,
+        version: device.packs_built + 1,
+        courses: pack.courses,
+        students: pack.students,
+      });
+      say(message.text, message.kind);
       await load();
     });
 

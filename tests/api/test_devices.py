@@ -276,6 +276,24 @@ def test_capture_pack_holds_only_the_lecturers_courses_and_students(
     assert loaded["enrolled"] == 1
 
 
+def test_building_a_pack_says_how_many_courses_and_students_it_holds(
+    central_pc, hod, class_of_okafor, okafors_laptop
+):
+    r = central_pc.post(f"/api/capture-devices/{okafors_laptop['id']}/capture-packs", headers=hod)
+
+    assert (r.headers["X-Capture-Pack-Courses"], r.headers["X-Capture-Pack-Students"]) == ("1", "2")
+
+
+def test_a_pack_for_a_lecturer_without_courses_is_built_but_says_it_holds_none(
+    central_pc, hod, okafors_laptop
+):
+    """Still built: a newer empty pack is how a laptop drops Students it no longer needs."""
+    r = central_pc.post(f"/api/capture-devices/{okafors_laptop['id']}/capture-packs", headers=hod)
+
+    assert r.status_code == 201
+    assert (r.headers["X-Capture-Pack-Courses"], r.headers["X-Capture-Pack-Students"]) == ("0", "0")
+
+
 def open_pack(registration: dict, pack: bytes) -> dict:
     """What only the laptop can read: the pack's body, opened with its Device Key."""
     key_file = json.loads(base64.b64decode(registration["key_file"]))
