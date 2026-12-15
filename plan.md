@@ -40,18 +40,18 @@ nkfi-facial-attendance/
 │   │   ├── migrate.py             # applies numbered migrations once each, tracks PRAGMA user_version
 │   │   └── migrations/            # 0001_initial.sql, 0002_directory.sql, …
 │   ├── machine/                   # first-run setup: this computer's role
-│   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6)
+│   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6), checked offline on a Capture Device (#9)
 │   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses, Lecturers, Students, Course Registrations; Promotion (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
 │   │   ├── vectors.py             # cosine similarity; vectors to and from bytes
-│   │   ├── matcher.py             # (later, #9/#11) match thresholds, uncertain matches
+│   │   ├── matcher.py             # match thresholds (#9); uncertain matches (later, #11)
 │   │   ├── liveness.py            # (later, #10) head-turn Liveness Check
 │   │   └── models/                # ONNX files, git-ignored, fetched by scripts/fetch_models.py
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
-│   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003)
-│   ├── class_sessions/            # (later, #9, #11) Class Session, Attendance Mark, Manual Mark
+│   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
+│   ├── class_sessions/            # #9 Class Session, Attendance Mark; Manual Mark (later, #11)
 │   ├── session_files/             # (later, #12) Session File export and handover
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
 │   ├── reports/                   # (later, #13, #15) Attendance Rate, Exam Eligibility, Excel/PDF, Verification Codes
@@ -71,7 +71,7 @@ nkfi-facial-attendance/
 │       │   └── base.css           # global elements and shared patterns (page, register, buttons)
 │       ├── lib/
 │       │   ├── api.ts             # the only module that calls fetch; one typed function per endpoint
-│       │   ├── courses.ts · dates.ts  # small pure helpers, each with its .test.ts
+│       │   ├── courses.ts · dates.ts · classSessions.ts  # small pure helpers, each with its .test.ts
 │       │   └── notice.svelte.ts   # the shared status line
 │       ├── components/            # reusable pieces: Masthead, Notice, PinField, …
 │       └── views/                 # one component per screen: Setup, Departments, PinEntry, Home, ChangePin, …
@@ -111,7 +111,7 @@ Dependency rules:
 | #6 ✅ | Semester, Courses, Lecturers, Course Registrations, and the Student record they need | `db/migrate.py` + `migrations/`, `directory/`, `access/` (Lecturer PIN) |
 | #7 ✅ | ID check, consent and Face Enrollment for existing Students | `enrollment/`, `face/yunet_sface.py`, `scripts/fetch_models.py`, `tests/real_model/` |
 | #8 ✅ | Capture Device registration, Capture Pack | `devices/`, `machine/` (Capture Device role), `directory/` and `enrollment/` (what a pack holds) |
-| #9 | Run a Class Session | `class_sessions/`, `face/matcher.py` |
+| #9 ✅ | Run a Class Session | `class_sessions/`, `face/matcher.py`, `devices/` (the pack carries the Lecturer PIN's hash) |
 | #10 | Head-turn Liveness Check | `face/liveness.py` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py` |
 | #12 | Session File handover | `session_files/` |

@@ -9,8 +9,10 @@ from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.devices.keystore import KeyStore
+from nkfi_attendance.devices.service import OpenedPacks
 from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine
+from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.machine import service as machine
 
 _bearer = HTTPBearer(auto_error=False)
@@ -26,6 +28,14 @@ def get_face_engine(request: Request) -> FaceEngine:
 
 def get_enrollment_rules(request: Request) -> EnrollmentRules:
     return request.app.state.enrollment_rules
+
+
+def get_match_rules(request: Request) -> MatchRules:
+    return request.app.state.match_rules
+
+
+def get_opened_packs(request: Request) -> OpenedPacks:
+    return request.app.state.opened_packs
 
 
 def get_db(request: Request) -> Database:

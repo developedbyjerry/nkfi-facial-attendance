@@ -1,4 +1,4 @@
-"""Access: HOD PINs, HOD logins and lockout after repeated wrong PINs."""
+"""Access: HOD PINs, HOD logins, Lecturer PINs and lockout after repeated wrong PINs."""
 
 from __future__ import annotations
 
@@ -78,16 +78,31 @@ _LECTURER_PINS = _PinTable(
     count="UPDATE lecturers SET failed_attempts = ? WHERE id = ?",
 )
 
+# On a Capture Device: the Lecturer PIN's hash comes from the Capture Pack, and only the
+# wrong attempts are kept here.
+_DEVICE_LECTURER_PIN = _PinTable(
+    select="SELECT failed_attempts, locked_until FROM lecturer_pin_attempts WHERE one = ?",
+    reset="UPDATE lecturer_pin_attempts SET failed_attempts = 0, locked_until = NULL WHERE one = ?",
+    lock="UPDATE lecturer_pin_attempts SET failed_attempts = 0, locked_until = ? WHERE one = ?",
+    count="UPDATE lecturer_pin_attempts SET failed_attempts = ? WHERE one = ?",
+)
+
 
 def _check_pin(
-    conn: sqlite3.Connection, table: _PinTable, key: str | int, pin: str, now: datetime
+    conn: sqlite3.Connection,
+    table: _PinTable,
+    key: str | int,
+    pin: str,
+    now: datetime,
+    pin_hash: str | None = None,
 ) -> None:
+    """`pin_hash`, when given, is checked in place of the hash in the table's row."""
     row = conn.execute(table.select, (key,)).fetchone()
     if row is None:
         raise WrongPin
     if row["locked_until"] and datetime.fromisoformat(row["locked_until"]) > now:
         raise LockedOut
-    if verify_pin(pin, row["pin_hash"]):
+    if verify_pin(pin, pin_hash if pin_hash is not None else row["pin_hash"]):
         conn.execute(table.reset, (key,))
         return
     failed = row["failed_attempts"] + 1
@@ -128,6 +143,21 @@ class Access:
         An unknown Lecturer gets WrongPin too, so guessing ids reveals nothing."""
         with self.db.connect() as conn:
             _check_pin(conn, _LECTURER_PINS, lecturer_id, pin, now)
+
+    def lecturer_pin_hash(self, lecturer_id: int) -> str:
+        """The Lecturer PIN's hash, for the Lecturer's Capture Packs. Never the PIN."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT pin_hash FROM lecturers WHERE id = ?", (lecturer_id,)
+            ).fetchone()
+        return row["pin_hash"]
+
+    def check_lecturer_pin_on_device(self, pin_hash: str, pin: str, now: datetime) -> None:
+        """On a Capture Device: raise LockedOut or WrongPin unless `pin` matches the
+        Lecturer PIN hash from the loaded Capture Pack."""
+        with self.db.connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO lecturer_pin_attempts (one) VALUES (1)")
+            _check_pin(conn, _DEVICE_LECTURER_PIN, 1, pin, now, pin_hash)
 
     def change_lecturer_pin(
         self, lecturer_id: int, current_pin: str, new_pin: str, now: datetime

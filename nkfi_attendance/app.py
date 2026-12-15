@@ -10,15 +10,18 @@ from fastapi.staticfiles import StaticFiles
 
 from nkfi_attendance.access.routes import router as access_router
 from nkfi_attendance.access.service import DEFAULT_SCRYPT_COST
+from nkfi_attendance.class_sessions.routes import router as class_sessions_router
 from nkfi_attendance.clock import Clock, SystemClock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import get_face_engine
 from nkfi_attendance.devices.keystore import KeyStore, default_key_store
 from nkfi_attendance.devices.routes import router as devices_router
+from nkfi_attendance.devices.service import OpenedPacks
 from nkfi_attendance.directory.routes import router as directory_router
 from nkfi_attendance.enrollment.routes import router as enrollment_router
 from nkfi_attendance.enrollment.service import EnrollmentRules
 from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
+from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.machine.routes import router as machine_router
 
 # `npm run build` in ui/ writes the UI here. It is git-ignored; CI and releases build it.
@@ -41,6 +44,7 @@ def create_app(
     durable_writes: bool = True,
     enrollment_rules: EnrollmentRules | None = None,
     key_store: KeyStore | None = None,
+    match_rules: MatchRules | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
@@ -49,6 +53,8 @@ def create_app(
     app.state.scrypt_cost = scrypt_cost
     app.state.enrollment_rules = enrollment_rules or EnrollmentRules()
     app.state.key_store = key_store or default_key_store()
+    app.state.match_rules = match_rules or MatchRules()
+    app.state.opened_packs = OpenedPacks()
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):
@@ -59,6 +65,7 @@ def create_app(
     app.include_router(access_router)
     app.include_router(enrollment_router)
     app.include_router(devices_router)
+    app.include_router(class_sessions_router)
 
     # Registered last, so every /api route above takes precedence.
     if (UI_DIR / "index.html").is_file():

@@ -18,3 +18,10 @@ const MOMENT = new Intl.DateTimeFormat("en-GB", {
 export function formatDateTime(isoInstant: string): string {
   return MOMENT.format(new Date(isoInstant));
 }
+
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** An ISO-8601 instant's time of day in this computer's local time: "09:03". */
+export function formatTime(isoInstant: string): string {
+  return TIME.format(new Date(isoInstant));
+}

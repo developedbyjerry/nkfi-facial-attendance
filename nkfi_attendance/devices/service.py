@@ -6,7 +6,8 @@ revoke it. The HOD then builds that laptop's Capture Pack: the Lecturer's Course
 Semesters not yet ended, their Course Registrations, and the registered Students' face data,
 all encrypted with a key only that laptop holds.
 
-On a Capture Device: installing the Device Key, and loading Capture Packs, newest wins.
+On a Capture Device: installing the Device Key, loading Capture Packs (newest wins), and
+opening the loaded pack for Class Sessions.
 """
 
 from __future__ import annotations
@@ -16,14 +17,16 @@ import binascii
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
+from nkfi_attendance.access.service import Access
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.devices import crypto
 from nkfi_attendance.devices.keystore import KeyStore
 from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Lecturer
 from nkfi_attendance.enrollment import service as enrollment
+from nkfi_attendance.face.vectors import from_bytes
 
 KEY_FILE_FORMAT = "nkfi-device-key/1"
 PACK_FORMAT = "nkfi-capture-pack/1"
@@ -55,6 +58,10 @@ class DamagedPack(Exception):
 
 
 class PackForAnotherDevice(Exception):
+    pass
+
+
+class NoPack(Exception):
     pass
 
 
@@ -132,7 +139,9 @@ def revoke(db: Database, department: str, device_id: int, now: datetime) -> None
         )
 
 
-def build_pack(db: Database, department: str, device_id: int, now: datetime) -> bytes:
+def build_pack(
+    db: Database, access: Access, department: str, device_id: int, now: datetime
+) -> bytes:
     """The device's next Capture Pack: a plain header and an encrypted body."""
     with db.connect() as conn:
         row = _own_device(conn, department, device_id)
@@ -140,6 +149,9 @@ def build_pack(db: Database, department: str, device_id: int, now: datetime) -> 
     if device.revoked_at is not None:
         raise Revoked(device.revoked_at)
     body = _pack_body(db, department, device.lecturer, now)
+    # So the laptop can check the Lecturer PIN offline. Only its salted hash travels, inside
+    # the encryption; a PIN changed later reaches the laptop with its next pack.
+    body["lecturer_pin_hash"] = access.lecturer_pin_hash(device.lecturer.id)
     with db.connect() as conn:
         version: int = conn.execute(
             "UPDATE capture_devices SET packs_built = packs_built + 1 WHERE id = ?"
@@ -383,6 +395,115 @@ def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> Pack
 
 
 _LOADED_PACK = "SELECT version, built_at, loaded_at, summary FROM loaded_capture_pack"
+
+
+@dataclass(frozen=True)
+class PackVector:
+    model_version: str
+    vector: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class PackStudent:
+    id: int
+    matric_number: str
+    name: str
+    photo: bytes | None
+    vectors: tuple[PackVector, ...]
+
+
+@dataclass(frozen=True)
+class PackCourseRun:
+    """One Course the Lecturer teaches in one Semester, and the Students registered on it."""
+
+    semester_id: int
+    semester_name: str
+    starts_on: date
+    ends_on: date
+    course_id: int
+    code: str
+    title: str
+    student_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class PackContents:
+    """What the loaded Capture Pack holds, opened with the Device Key."""
+
+    lecturer: Lecturer
+    lecturer_pin_hash: str
+    courses: tuple[PackCourseRun, ...]
+    students: dict[int, PackStudent]
+
+
+class OpenedPacks:
+    """Keeps the loaded Capture Pack, once opened, in memory: opening it again for every
+    camera frame would be too slow on a Core i3. One per app, made by create_app."""
+
+    def __init__(self) -> None:
+        self._opened: tuple[tuple[int, int], PackContents] | None = None
+
+    def contents(self, db: Database, store: KeyStore) -> PackContents:
+        """Raise NoPack until a Capture Pack is loaded, KeyUnreadable if Windows won't
+        unseal the Device Key."""
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT d.device_id, d.sealed_key, p.version, p.pack"
+                " FROM this_device d JOIN loaded_capture_pack p"
+            ).fetchone()
+        if row is None:
+            raise NoPack
+        which = (row["device_id"], row["version"])
+        if self._opened is None or self._opened[0] != which:
+            self._opened = (which, _open(row["pack"], row["sealed_key"], store))
+        return self._opened[1]
+
+
+def _open(pack: bytes, sealed_key: bytes, store: KeyStore) -> PackContents:
+    try:
+        device_key = store.unprotect(sealed_key)
+    except OSError:
+        raise KeyUnreadable from None
+    envelope = json.loads(pack)
+    header = {k: envelope[k] for k in ("format", "device_id", "version", "built_at")}
+    body = json.loads(
+        crypto.unseal(
+            crypto.pack_key(device_key),
+            _unb64(envelope["nonce"]),
+            _unb64(envelope["ciphertext"]),
+            _canonical(header),
+        )
+    )
+    return PackContents(
+        Lecturer(body["lecturer"]["id"], body["lecturer"]["name"]),
+        body["lecturer_pin_hash"],
+        tuple(
+            PackCourseRun(
+                c["semester"]["id"],
+                c["semester"]["name"],
+                date.fromisoformat(c["semester"]["starts_on"]),
+                date.fromisoformat(c["semester"]["ends_on"]),
+                c["course"]["id"],
+                c["course"]["code"],
+                c["course"]["title"],
+                tuple(c["students"]),
+            )
+            for c in body["courses"]
+        ),
+        {
+            s["id"]: PackStudent(
+                s["id"],
+                s["matric_number"],
+                s["name"],
+                _unb64(s["photo"]) if s["photo"] else None,
+                tuple(
+                    PackVector(v["model_version"], from_bytes(_unb64(v["vector"])))
+                    for v in s["vectors"]
+                ),
+            )
+            for s in body["students"]
+        },
+    )
 
 
 def _summary(row: sqlite3.Row) -> PackSummary:

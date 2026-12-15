@@ -3,15 +3,17 @@
 
   /**
    * The live camera: a webcam, or a phone through DroidCam or Iriun, which show up as
-   * cameras too. Each snapshot is handed over as a base64 JPEG.
+   * cameras too. With `onSnapshot`, a button hands each snapshot over as a base64 JPEG;
+   * without it, the owner pulls frames itself with `frame()`.
    */
   let {
     onSnapshot,
     disabled = false,
     label = "Take snapshot",
-  }: { onSnapshot: (jpeg: string) => void; disabled?: boolean; label?: string } = $props();
+  }: { onSnapshot?: (jpeg: string) => void; disabled?: boolean; label?: string } = $props();
 
   const MAX_WIDTH = 960; // plenty for a face, and keeps each snapshot well under 3 MB
+  const FRAME_WIDTH = 640; // what the detector looks at anyway; small frames keep scanning quick
 
   let video = $state<HTMLVideoElement>();
   let stream: MediaStream | null = null;
@@ -60,14 +62,26 @@
     }
   }
 
-  function snap(): void {
-    if (!video || !ready) return;
-    const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
+  function draw(maxWidth: number): HTMLCanvasElement | null {
+    if (!video || !ready || !video.videoWidth) return null;
+    const scale = Math.min(1, maxWidth / video.videoWidth);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-    onSnapshot(canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "");
+    return canvas;
+  }
+
+  function snap(): void {
+    const canvas = draw(MAX_WIDTH);
+    if (canvas) onSnapshot?.(canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "");
+  }
+
+  /** The camera's current picture as a JPEG, or null while the camera isn't running. */
+  export function frame(): Promise<Blob | null> {
+    const canvas = draw(FRAME_WIDTH);
+    if (!canvas) return Promise.resolve(null);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   }
 
   onMount(() => void start(""));
@@ -99,7 +113,9 @@
         Try the camera again
       </button>
     {/if}
-    <button type="button" onclick={snap} disabled={!ready || disabled}>{label}</button>
+    {#if onSnapshot}
+      <button type="button" onclick={snap} disabled={!ready || disabled}>{label}</button>
+    {/if}
   </div>
 </div>
 
