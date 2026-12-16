@@ -6,6 +6,11 @@ export function formatDate(isoDate: string): string {
   return DAY.format(new Date(year, month - 1, day));
 }
 
+/** The day an ISO-8601 instant falls on in this computer's local time: "11 Jan 2027". */
+export function formatDayOf(isoInstant: string): string {
+  return DAY.format(new Date(isoInstant));
+}
+
 const MOMENT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",

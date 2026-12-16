@@ -29,8 +29,12 @@ A person enrolled in one **Department** at one **Level**, identified by their **
 _Avoid_: Learner, attendee
 
 **Promotion**:
-The **HOD** moving **Students** from ND I to ND II at the start of an academic year. Their **Face Enrollment** is kept.
+The **HOD** moving their own **Students** from ND I to ND II at the start of an academic year, all at once: the HOD unticks the exceptions, such as Students repeating ND I, and they stay where they are. Their **Face Enrollment** is kept.
 _Avoid_: Level-up, migration
+
+**Departure**:
+A **Student** leaving NKFI by graduating, withdrawing or being expelled, recorded by their own Department's **HOD**, who "marks them as left". Their face vectors and **Enrollment Photo** are deleted, and they are left out of later **Capture Packs** and **Course Registrations**. Their record stays under their **Matric Number** with their **Attendance Marks**, and **Class Sessions** held after they left don't count toward their **Attendance Rate**.
+_Avoid_: Deletion, archiving, deactivation
 
 **Matric Number**:
 The unique identifier the institution gives a **Student**: the institution, programme, year of entry, Department and a serial number, e.g. NKFI/ND/2025/Auto/001.

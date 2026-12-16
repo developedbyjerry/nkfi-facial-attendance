@@ -188,7 +188,13 @@ def _student_attendance(
     """Void Class Sessions count for no one, but their Corrections still show."""
     student = registration.student
     registered_on = registration.registered_at.astimezone().date()
-    expected = [s for s in of_course if s.opened_at.astimezone().date() >= registered_on]
+    expected = [
+        s
+        for s in of_course
+        if s.opened_at.astimezone().date() >= registered_on
+        # A Student who has left is expected at nothing held afterwards.
+        and (student.left is None or s.opened_at < student.left.left_at)
+    ]
     counted = [s for s in expected if s.void is None]
     present = 0
     manual: list[ManualMark] = []

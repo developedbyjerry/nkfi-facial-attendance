@@ -286,13 +286,4 @@
   .history h2 {
     margin: 0 0 0.75rem;
   }
-
-  .danger {
-    background: var(--red);
-  }
-
-  .danger:hover {
-    background: var(--red);
-    filter: brightness(0.9);
-  }
 </style>

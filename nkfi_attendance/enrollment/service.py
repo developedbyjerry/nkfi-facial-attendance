@@ -125,7 +125,7 @@ def enroll(
     id_card_checked: bool,
     consent_given: bool,
 ) -> Enrollment:
-    directory.own_student(db, request.department, request.student_id)
+    directory.check_still_here(directory.own_student(db, request.department, request.student_id))
     if _is_enrolled(db, request.student_id):
         raise AlreadyEnrolled
     if not (id_card_checked and consent_given):
@@ -148,7 +148,7 @@ def add_snapshots(
     db: Database, engine: FaceEngine, rules: EnrollmentRules, request: Request
 ) -> Enrollment:
     """More Snapshots for an enrolled Student, such as after a change in appearance."""
-    directory.own_student(db, request.department, request.student_id)
+    directory.check_still_here(directory.own_student(db, request.department, request.student_id))
     if not _is_enrolled(db, request.student_id):
         raise NotEnrolled
     if not request.snapshots:
@@ -234,6 +234,18 @@ def face_data(db: Database, student_ids: Iterable[int]) -> dict[int, FaceData]:
         p["student_id"]: FaceData(p["photo"], tuple(by_student.get(p["student_id"], ())))
         for p in photos
     }
+
+
+def delete_face_data(conn: sqlite3.Connection, student_id: int) -> None:
+    """Forget a Student's face: their vectors, Enrollment Photo and the Look-alike
+    confirmations naming them. For a Student who has left NKFI; the caller owns the
+    transaction."""
+    conn.execute(
+        "DELETE FROM look_alike_confirmations WHERE student_id = ? OR look_alike_id = ?",
+        (student_id, student_id),
+    )
+    conn.execute("DELETE FROM face_vectors WHERE student_id = ?", (student_id,))
+    conn.execute("DELETE FROM face_enrollments WHERE student_id = ?", (student_id,))
 
 
 def photo(db: Database, department: str, student_id: int) -> bytes:

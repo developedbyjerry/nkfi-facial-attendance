@@ -324,6 +324,22 @@ def test_inside_the_pack_are_only_the_lecturers_students_and_their_faces(
     assert students["Ibrahim Sani"] | {"photo": None, "vectors": []} == students["Ibrahim Sani"]
 
 
+def test_a_student_who_has_left_is_left_out_of_later_capture_packs(
+    central_pc, hod, class_of_okafor, okafors_laptop
+):
+    r = central_pc.put(
+        f"/api/students/{class_of_okafor['ngozi']}/departure",
+        json={"reason": "graduated"},
+        headers=hod,
+    )
+    assert r.status_code == 200, r.text
+
+    body = open_pack(okafors_laptop, build_pack(central_pc, hod, okafors_laptop["id"]))
+
+    assert [s["name"] for s in body["students"]] == ["Ibrahim Sani"]
+    assert body["courses"][0]["students"] == [class_of_okafor["ibrahim"]]
+
+
 def test_a_capture_packs_contents_are_encrypted(central_pc, hod, class_of_okafor, okafors_laptop):
     pack = build_pack(central_pc, hod, okafors_laptop["id"])
 

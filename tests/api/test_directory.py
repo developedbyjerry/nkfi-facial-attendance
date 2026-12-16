@@ -1,9 +1,14 @@
-"""Ticket #6: Semesters, Courses, Lecturers, Students and Course Registrations."""
+"""Ticket #6: Semesters, Courses, Lecturers, Students and Course Registrations; #16:
+Promotion and Students leaving."""
 
 from __future__ import annotations
 
+import base64
+
 from fastapi.testclient import TestClient
 
+from tests.api.conftest import NGOZI, enroll
+from tests.api.conftest import face as face_of
 from tests.conftest import hod_of
 
 FIRST_SEMESTER = {
@@ -213,6 +218,7 @@ def test_hod_adds_a_student_to_their_department(central_pc, hod):
             "name": "Ngozi Eze",
             "department": "CS",
             "level": "ND I",
+            "left": None,
         }
     ]
 
@@ -467,3 +473,150 @@ def test_a_course_is_taught_only_to_departments_with_students(central_pc, hod):
     for taught_to in (["GNS"], ["XYZ"], []):
         r = central_pc.post("/api/courses", json={**ict_101, "taught_to": taught_to}, headers=hod)
         assert r.status_code == 422, taught_to
+
+
+# --- Promotion (#16) -------------------------------------------------------------------
+
+
+def levels(client, hod) -> dict[str, str]:
+    return {s["matric_number"]: s["level"] for s in client.get("/api/students", headers=hod).json()}
+
+
+def promote(client, hod, students: list[int]):
+    return client.post("/api/promotions", json={"student_ids": students}, headers=hod)
+
+
+def test_promotion_moves_the_chosen_nd_i_students_to_nd_ii_and_leaves_the_rest(central_pc, hod):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    ibrahim = add_student(central_pc, hod, "ND/CS/24/002")
+    add_student(central_pc, hod, "ND/CS/24/003")  # repeating ND I: the HOD leaves them out
+
+    r = promote(central_pc, hod, [ngozi, ibrahim])
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"promoted": 2}
+    assert levels(central_pc, hod) == {
+        "ND/CS/24/001": "ND II",
+        "ND/CS/24/002": "ND II",
+        "ND/CS/24/003": "ND I",
+    }
+
+
+def test_only_nd_i_students_can_be_promoted(central_pc, hod):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    finalist = add_student(central_pc, hod, "ND/CS/23/050", level="ND II", name="Tolu Adeyemi")
+
+    r = promote(central_pc, hod, [ngozi, finalist])
+
+    assert r.status_code == 409
+    assert "Tolu Adeyemi (ND/CS/23/050)" in r.json()["detail"]
+    assert levels(central_pc, hod)["ND/CS/24/001"] == "ND I"  # nobody promoted
+
+
+def test_hods_promote_only_their_own_students(central_pc, hod):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    welder = add_student(central_pc, hod_of(central_pc, "WF"), "ND/WF/24/001")
+
+    assert promote(central_pc, hod, [ngozi, welder]).status_code == 404
+    assert promote(central_pc, hod_of(central_pc, "GNS"), [ngozi]).status_code == 404
+    assert levels(central_pc, hod)["ND/CS/24/001"] == "ND I"
+
+
+def test_promoted_students_keep_their_face_enrollment(central_pc, hod, face_engine):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    enroll(central_pc, hod, face_engine, ngozi, "ngozi", NGOZI)
+
+    promote(central_pc, hod, [ngozi])
+
+    [enrollment] = central_pc.get("/api/face-enrollments", headers=hod).json()
+    assert (enrollment["student_id"], enrollment["snapshots"]) == (ngozi, 3)
+    assert central_pc.get(f"/api/students/{ngozi}/face-photo", headers=hod).content == b"ngozi-1"
+
+
+# --- Students leaving (#16) ------------------------------------------------------------
+
+
+def leave(client, hod, student: int, reason: str = "graduated"):
+    return client.put(f"/api/students/{student}/departure", json={"reason": reason}, headers=hod)
+
+
+def test_marking_a_student_as_left_deletes_their_face_data(central_pc, hod, face_engine, clock):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001", name="Ngozi Eze")
+    enroll(central_pc, hod, face_engine, ngozi, "ngozi", NGOZI)
+
+    r = leave(central_pc, hod, ngozi, "withdrawn")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["left"] == {"reason": "withdrawn", "left_at": clock.now().isoformat()}
+    assert central_pc.get("/api/face-enrollments", headers=hod).json() == []
+    assert central_pc.get(f"/api/students/{ngozi}/face-photo", headers=hod).status_code == 404
+    [listed] = central_pc.get("/api/students", headers=hod).json()
+    assert (listed["matric_number"], listed["left"]["reason"]) == ("ND/CS/24/001", "withdrawn")
+
+
+def test_a_departed_students_face_vectors_are_gone(central_pc, hod, face_engine):
+    """A new Student with the very same face is no longer a Look-alike of theirs."""
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    enroll(central_pc, hod, face_engine, ngozi, "ngozi", NGOZI)
+    leave(central_pc, hod, ngozi)
+    newcomer = add_student(central_pc, hod, "ND/CS/25/001")
+
+    enroll(central_pc, hod, face_engine, newcomer, "newcomer", NGOZI)  # asserts 201
+
+    [enrollment] = central_pc.get("/api/face-enrollments", headers=hod).json()
+    assert enrollment["student_id"] == newcomer
+
+
+def test_a_student_leaves_by_graduating_withdrawing_or_being_expelled(central_pc, hod):
+    for n, reason in enumerate(("graduated", "withdrawn", "expelled"), start=1):
+        student = add_student(central_pc, hod, f"ND/CS/24/00{n}")
+        assert leave(central_pc, hod, student, reason).status_code == 200, reason
+    student = add_student(central_pc, hod, "ND/CS/24/009")
+    assert leave(central_pc, hod, student, "suspended").status_code == 422
+
+
+def test_a_student_who_has_left_cannot_leave_again(central_pc, hod):
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    leave(central_pc, hod, ngozi)
+
+    r = leave(central_pc, hod, ngozi, "expelled")
+
+    assert r.status_code == 409
+    assert central_pc.get("/api/students", headers=hod).json()[0]["left"]["reason"] == "graduated"
+
+
+def test_hods_mark_only_their_own_students_as_left(central_pc, hod):
+    welder = add_student(central_pc, hod_of(central_pc, "WF"), "ND/WF/24/001")
+
+    assert leave(central_pc, hod, welder).status_code == 404
+    assert leave(central_pc, hod_of(central_pc, "GNS"), welder).status_code == 404
+    assert leave(central_pc, hod, 999).status_code == 404
+
+
+def test_a_student_who_has_left_is_not_promoted_enrolled_or_registered(
+    central_pc, hod, face_engine
+):
+    semester, course = semester_and_course(central_pc, hod)  # COM 111, ND I
+    gone = add_student(central_pc, hod, "ND/CS/24/001", name="Ngozi Eze")
+    add_student(central_pc, hod, "ND/CS/24/002")
+    leave(central_pc, hod, gone)
+    base = f"/api/semesters/{semester}/courses/{course}"
+
+    assert promote(central_pc, hod, [gone]).status_code == 409
+    assert central_pc.put(f"{base}/registrations/{gone}", headers=hod).status_code == 409
+    assert prefill(central_pc, hod, semester, course).json() == {"added": 1}
+    registrable = central_pc.get(f"{base}/students", headers=hod).json()
+    assert [s["matric_number"] for s in registrable] == ["ND/CS/24/002"]
+    for n in (1, 2, 3):
+        face_engine.script(f"gone-{n}", face_of(*NGOZI))
+    r = central_pc.put(
+        f"/api/students/{gone}/face-enrollment",
+        json={
+            "id_card_checked": True,
+            "consent_given": True,
+            "snapshots": [base64.b64encode(f"gone-{n}".encode()).decode() for n in (1, 2, 3)],
+        },
+        headers=hod,
+    )
+    assert r.status_code == 409
+    assert "Ngozi Eze" in r.json()["detail"]

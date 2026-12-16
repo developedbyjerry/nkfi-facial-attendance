@@ -144,12 +144,20 @@ export type Course = {
   taught_to: string[];
 };
 export type Lecturer = { id: number; name: string };
+export type LeftReason = "graduated" | "withdrawn" | "expelled";
+export const LEFT_REASONS: { value: LeftReason; label: string }[] = [
+  { value: "graduated", label: "Graduated" },
+  { value: "withdrawn", label: "Withdrew" },
+  { value: "expelled", label: "Expelled" },
+];
 export type Student = {
   id: number;
   matric_number: string;
   name: string;
   department: string;
   level: Level;
+  /** Set once they have left NKFI: their face data is gone, their attendance history kept. */
+  left: { reason: LeftReason; left_at: string } | null;
 };
 export type SemesterCourse = Course & { lecturer: Lecturer | null; registered: number };
 export type CourseRegistration = Student & { registered_at: string };
@@ -190,6 +198,14 @@ export const listStudents = () => api<Student[]>("GET", "/api/students");
 
 export const createStudent = (student: { matric_number: string; name: string; level: Level }) =>
   api<Student>("POST", "/api/students", student);
+
+/** Promotion: these ND I Students move to ND II. Those left out stay in ND I. */
+export const promoteStudents = (studentIds: number[]) =>
+  api<{ promoted: number }>("POST", "/api/promotions", { student_ids: studentIds });
+
+/** The Student has left NKFI: their face data is deleted, their attendance history kept. */
+export const recordDeparture = (studentId: number, reason: LeftReason) =>
+  api<Student>("PUT", `/api/students/${studentId}/departure`, { reason });
 
 const semesterCoursePath = (semesterId: number, courseId: number) =>
   `/api/semesters/${semesterId}/courses/${courseId}`;

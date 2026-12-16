@@ -42,7 +42,7 @@ nkfi-facial-attendance/
 │   │   └── migrations/            # 0001_initial.sql, 0002_directory.sql, …
 │   ├── machine/                   # first-run setup: this computer's role
 │   ├── access/                    # HOD PIN, HOD logins, lockout; Lecturer PIN (#6), checked offline on a Capture Device (#9)
-│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses and who they are taught to (ADR-0004), Lecturers, Students, Course Registrations; Promotion (#16)
+│   ├── directory/                 # Departments, Semesters and the Courses each runs, Courses and who they are taught to (ADR-0004), Lecturers, Students, Course Registrations; Promotion and Departure (#16)
 │   ├── face/
 │   │   ├── engine.py              # FaceEngine protocol, FaceObservation, NoFaceEngine
 │   │   ├── yunet_sface.py         # the real adapter through onnxruntime (ADR-0002)
@@ -120,7 +120,7 @@ Dependency rules:
 | #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `directory/` (a Department's Students on other Departments' Courses, ADR-0004), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
 | #14 ✅ | Corrections, Void and Paper Class Sessions | `corrections/`, `session_files/` (void and paper state, and the writes corrections asks for), `timetable/` (whether a time is timetabled, shared with `class_sessions/`), `reports/` (voids, paper and Corrections in the summary), `views/ClassSessions.svelte`, `views/HeldClassSession.svelte`, `components/StudentChecklist.svelte` |
 | #15 ✅ | Excel/PDF Attendance Sheets, Verification Codes | `reports/` (`sheets.py` what a sheet says, exporting and checking it; `excel.py` and `pdf.py` lay it out; codes and their SQL in `service.py`), `machine/` (the Central PC's secret), `components/SheetDownloads.svelte`, `views/VerificationCodes.svelte` |
-| #16 | Promotion, Student departure | `directory/` |
+| #16 ✅ | Promotion, Student departure | `directory/` (Promotion; Departure, which asks `enrollment/` to delete the face data), `devices/` (via `directory.courses_taught_by`: left out of Capture Packs), `reports/` (no Class Sessions after a Departure count), `views/Students.svelte` |
 | #17 | Daily USB backup and restore | `backup/` |
 | #18 | Self-contained Windows release | `scripts/build_release.py` |
 | #28 (part) | Semester Timetable and missed lectures | `timetable/`, `directory/` (Courses taught to other Departments), `devices/` (the pack carries Lecture Slots), `class_sessions/` (outside the Timetable), `views/Timetable.svelte`. Still to do after #12: the mark after import, and the missed-lectures list |
