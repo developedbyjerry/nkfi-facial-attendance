@@ -111,20 +111,32 @@ def create_semester(
     return Semester(_new_id(cur), name, starts_on, ends_on)
 
 
+def get_semester(db: Database, department: str, semester_id: int) -> Semester:
+    """One of the Department's Semesters. Raise NotFound for any other."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM semesters WHERE id = ? AND department = ?", (semester_id, department)
+        ).fetchone()
+    if row is None:
+        raise NotFound
+    return _semester(row)
+
+
+def _semester(row: sqlite3.Row) -> Semester:
+    return Semester(
+        row["id"],
+        row["name"],
+        date.fromisoformat(row["starts_on"]),
+        date.fromisoformat(row["ends_on"]),
+    )
+
+
 def list_semesters(db: Database, department: str) -> list[Semester]:
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT * FROM semesters WHERE department = ? ORDER BY starts_on DESC", (department,)
         ).fetchall()
-    return [
-        Semester(
-            r["id"],
-            r["name"],
-            date.fromisoformat(r["starts_on"]),
-            date.fromisoformat(r["ends_on"]),
-        )
-        for r in rows
-    ]
+    return [_semester(r) for r in rows]
 
 
 # --- Courses ---------------------------------------------------------------------

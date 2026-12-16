@@ -402,6 +402,11 @@ def _timing_flags(
     return tuple(flags)
 
 
+def _timing_flags_of(row: sqlite3.Row) -> tuple[TimingFlag, ...]:
+    """Each Timing Flag is a column of its own."""
+    return tuple(flag for flag in get_args(TimingFlag) if row[flag])
+
+
 def get_imported(db: Database, department: str, session_id: int) -> ImportedClassSession:
     with db.connect() as conn:
         row = conn.execute(
@@ -440,8 +445,7 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
             (r["reading"], datetime.fromisoformat(r["at"]))
             for r in json.loads(row["clock_readings"])
         ),
-        # Each Timing Flag is a column of its own.
-        tuple(flag for flag in get_args(TimingFlag) if row[flag]),
+        _timing_flags_of(row),
         tuple(sorted(imported_marks, key=lambda m: (m.student.matric_number, m.student.id))),
     )
 
@@ -542,7 +546,7 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
             r["id"],
             r["course_id"],
             datetime.fromisoformat(r["opened_at"]),
-            tuple(flag for flag in get_args(TimingFlag) if r[flag]),
+            _timing_flags_of(r),
             tuple(by_session.get(r["id"], ())),
         )
         for r in rows

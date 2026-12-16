@@ -127,11 +127,11 @@ A test during scanning that the face belongs to a live person in front of the ca
 _Avoid_: Anti-spoofing (as a user-facing term)
 
 **Attendance Rate**:
-A **Student**'s Present **Attendance Marks** in a **Course**, divided by the non-void **Class Sessions** held for that course in the **Semester** after their **Course Registration**.
+A **Student**'s Present **Attendance Marks** in a **Course**, divided by the non-void **Class Sessions** held for that course in the **Semester** on or after the day of their **Course Registration**, by the **Central PC**'s calendar: a Student registered at noon counts that morning's Class Session too.
 _Avoid_: Attendance percentage, score
 
 **Exam Eligibility**:
-Whether a **Student**'s **Attendance Rate** for a **Course** is at least 75%, the minimum needed to sit that course's exam.
+Whether a **Student**'s **Attendance Rate** for a **Course** is at least 75%, the minimum needed to sit that course's exam. It is not decided until a Class Session counts for the Student.
 _Avoid_: Qualification, clearance
 
 ### Devices

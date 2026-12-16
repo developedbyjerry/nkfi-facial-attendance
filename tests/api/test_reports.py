@@ -243,3 +243,18 @@ def test_class_sessions_with_timing_flags_are_shown(
         }
     ]
     assert fine["id"] != flagged["id"]
+
+
+def test_a_class_session_dated_after_its_import_is_shown_flagged(
+    central_pc, hod, capture_device, lecture, clock
+):
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=90)
+    close(capture_device, session)
+    content = session_file(capture_device, session)
+    clock.advance(hours=-3)  # the Central PC's clock is now before the lecture
+    imported(central_pc, hod, content)
+
+    com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
+
+    assert [f["timing_flags"] for f in com111["flagged_class_sessions"]] == [["dated_after_import"]]

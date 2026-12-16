@@ -15,7 +15,7 @@
   import { formatDateTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
   import { eligibilityText, rateText } from "../lib/reports";
-  import { timingFlagText } from "../lib/sessionFiles";
+  import { timingFlagsText } from "../lib/sessionFiles";
 
   type Props = { semester: Semester; onBack: () => void };
 
@@ -29,7 +29,7 @@
       .catch((error: unknown) => say(errorText(error), "error"));
   });
 
-  function countText(course: CourseAttendance): string {
+  function courseSummaryText(course: CourseAttendance): string {
     const sessions =
       course.class_sessions === 1 ? "1 Class Session" : `${course.class_sessions} Class Sessions`;
     if (course.students.length === 0) return `${sessions} imported.`;
@@ -49,25 +49,25 @@
   {#if summary.courses.length === 0}
     <p class="empty">This Semester runs no Courses yet. Add them under Semesters.</p>
   {/if}
-  {#each summary.courses as course (course.course.id)}
-    <section class="course" aria-labelledby="course-{course.course.id}">
-      <h2 id="course-{course.course.id}">
-        {course.course.code}
-        {course.course.title}
+  {#each summary.courses as attendance (attendance.course.id)}
+    <section class="course" aria-labelledby="course-{attendance.course.id}">
+      <h2 id="course-{attendance.course.id}">
+        {attendance.course.code}
+        {attendance.course.title}
       </h2>
-      <p class="hint">{countText(course)}</p>
-      {#each course.flagged_class_sessions as flagged (flagged.id)}
+      <p class="hint">{courseSummaryText(attendance)}</p>
+      {#each attendance.flagged_class_sessions as flagged (flagged.id)}
         <p class="flag" role="note">
-          Timing flagged, the Class Session of {formatDateTime(flagged.opened_at)}: {flagged.timing_flags
-            .map(timingFlagText)
-            .join(" Also, ")}
+          Timing flagged, the Class Session of {formatDateTime(flagged.opened_at)}: {timingFlagsText(
+            flagged.timing_flags,
+          )}
         </p>
       {/each}
-      {#if course.students.length === 0}
-        <p class="empty">No Students registered on {course.course.code}.</p>
+      {#if attendance.students.length === 0}
+        <p class="empty">No Students registered on {attendance.course.code}.</p>
       {:else}
         <ul class="register">
-          {#each course.students as row (row.student.id)}
+          {#each attendance.students as row (row.student.id)}
             <li class:short={row.exam_eligible === false}>
               <span class="line-name">
                 {row.student.name}<span class="line-detail">{row.student.matric_number}</span>

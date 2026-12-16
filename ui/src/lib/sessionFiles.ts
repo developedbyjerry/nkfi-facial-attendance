@@ -26,6 +26,11 @@ export function timingFlagText(flag: TimingFlag): string {
   return FLAGS[flag];
 }
 
+/** Every Timing Flag of one Class Session, in one sentence run. */
+export function timingFlagsText(flags: TimingFlag[]): string {
+  return flags.map(timingFlagText).join(" Also, ");
+}
+
 type Imported = {
   class_session: {
     course: { code: string };
@@ -47,7 +52,7 @@ export function importedMessage({ class_session: session, already_imported }: Im
   }
   const count = `${session.present} of ${session.expected} Students Present`;
   if (session.timing_flags.length > 0) {
-    const reasons = session.timing_flags.map(timingFlagText).join(" Also, ");
+    const reasons = timingFlagsText(session.timing_flags);
     return { text: `${which} imported with ${count}, but flagged: ${reasons}`, kind: "error" };
   }
   return { text: `${which} imported: ${count}.`, kind: "ok" };

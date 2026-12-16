@@ -76,11 +76,7 @@ class SemesterSummary:
 def semester_summary(db: Database, department: str, semester_id: int) -> SemesterSummary:
     """Each Course the Department's Semester runs, with each registered Student's Attendance
     Rate. Raise directory.NotFound for a Semester outside the Department."""
-    semester = next(
-        (s for s in directory.list_semesters(db, department) if s.id == semester_id), None
-    )
-    if semester is None:
-        raise directory.NotFound
+    semester = directory.get_semester(db, department, semester_id)
     held = session_files.held_class_sessions(db, department, semester_id)
     courses: list[CourseAttendance] = []
     for run in directory.semester_courses(db, department, semester_id):
