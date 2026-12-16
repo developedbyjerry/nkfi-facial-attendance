@@ -247,13 +247,4 @@
   .register li.row button.quiet-danger:hover {
     background: var(--red-wash);
   }
-
-  .register li.row button.danger {
-    background: var(--red);
-    color: #fff;
-  }
-
-  .register li.row button.danger:hover {
-    background: var(--red-ink);
-  }
 </style>

@@ -385,12 +385,4 @@
     flex-basis: 100%;
     margin: 0;
   }
-
-  button.danger {
-    background: var(--red);
-  }
-
-  button.danger:hover {
-    background: var(--red-ink);
-  }
 </style>

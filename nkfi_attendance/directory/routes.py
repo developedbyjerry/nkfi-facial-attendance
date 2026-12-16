@@ -235,17 +235,13 @@ def record_departure(
     except service.NotFound:
         raise not_found() from None
     except service.HasLeft as error:
-        raise has_left(error, "Their record stays as it is") from None
+        raise left_nkfi_conflict(error, "Their record stays as it is") from None
     return asdict(student)
 
 
-def has_left(error: service.HasLeft, what_now: str) -> HTTPException:
+def left_nkfi_conflict(error: service.HasLeft, what_now: str) -> HTTPException:
     """409 for something that can't be done for a Student who has left NKFI."""
-    s = error.student
-    assert s.left is not None  # noqa: S101 - HasLeft is raised only for them
-    return HTTPException(
-        409, f"{s.name} ({s.matric_number}) has left NKFI ({s.left.reason}). {what_now}"
-    )
+    return HTTPException(409, f"{error.who}. {what_now}")
 
 
 @router.post("/promotions")
@@ -255,7 +251,9 @@ def promote(body: PromotionRequest, department: HodDepartment, db: Db):
     except service.NotFound:
         raise not_found() from None
     except service.HasLeft as error:
-        raise has_left(error, "Untick them and promote the rest. Nobody was promoted") from None
+        raise left_nkfi_conflict(
+            error, "Untick them and promote the rest. Nobody was promoted"
+        ) from None
     except service.NotPromotable as error:
         names = ", ".join(f"{s.name} ({s.matric_number})" for s in error.students)
         verb = "isn't" if len(error.students) == 1 else "aren't"
@@ -320,7 +318,7 @@ def add_course_registration(
     except service.NotFound:
         raise not_found() from None
     except service.HasLeft as error:
-        raise has_left(error, "Only Students still at NKFI can be registered") from None
+        raise left_nkfi_conflict(error, "Only Students still at NKFI can be registered") from None
     return Response(status_code=204)
 
 

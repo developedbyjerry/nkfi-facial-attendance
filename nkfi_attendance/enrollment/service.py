@@ -125,7 +125,7 @@ def enroll(
     id_card_checked: bool,
     consent_given: bool,
 ) -> Enrollment:
-    _check_still_here(directory.own_student(db, request.department, request.student_id))
+    directory.check_still_here(directory.own_student(db, request.department, request.student_id))
     if _is_enrolled(db, request.student_id):
         raise AlreadyEnrolled
     if not (id_card_checked and consent_given):
@@ -148,7 +148,7 @@ def add_snapshots(
     db: Database, engine: FaceEngine, rules: EnrollmentRules, request: Request
 ) -> Enrollment:
     """More Snapshots for an enrolled Student, such as after a change in appearance."""
-    _check_still_here(directory.own_student(db, request.department, request.student_id))
+    directory.check_still_here(directory.own_student(db, request.department, request.student_id))
     if not _is_enrolled(db, request.student_id):
         raise NotEnrolled
     if not request.snapshots:
@@ -326,11 +326,6 @@ def _photo(conn: sqlite3.Connection, student_id: int) -> bytes:
     if row is None:
         raise NotEnrolled
     return row["photo"]
-
-
-def _check_still_here(student: directory.Student) -> None:
-    if student.left:
-        raise directory.HasLeft(student)
 
 
 def _is_enrolled(db: Database, student_id: int) -> bool:

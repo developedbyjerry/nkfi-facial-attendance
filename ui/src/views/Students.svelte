@@ -55,7 +55,7 @@
       .then(([list, enrolled]) => {
         students = list;
         enrollments = new Map(enrolled.map((e) => [e.student_id, e]));
-        promoting = list.filter((s) => !s.left && s.level === "ND I").map((s) => s.id);
+        promoting = inNdI.map((s) => s.id);
       })
       .catch((error: unknown) => say(errorText(error), "error"));
 
@@ -281,14 +281,5 @@
 
   .departed .hint {
     margin-bottom: 0.75rem;
-  }
-
-  .danger {
-    background: var(--red);
-  }
-
-  .danger:hover {
-    background: var(--red);
-    filter: brightness(0.9);
   }
 </style>

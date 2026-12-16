@@ -554,6 +554,19 @@ def test_marking_a_student_as_left_deletes_their_face_data(central_pc, hod, face
     assert (listed["matric_number"], listed["left"]["reason"]) == ("ND/CS/24/001", "withdrawn")
 
 
+def test_a_departed_students_face_vectors_are_gone(central_pc, hod, face_engine):
+    """A new Student with the very same face is no longer a Look-alike of theirs."""
+    ngozi = add_student(central_pc, hod, "ND/CS/24/001")
+    enroll(central_pc, hod, face_engine, ngozi, "ngozi", NGOZI)
+    leave(central_pc, hod, ngozi)
+    newcomer = add_student(central_pc, hod, "ND/CS/25/001")
+
+    enroll(central_pc, hod, face_engine, newcomer, "newcomer", NGOZI)  # asserts 201
+
+    [enrollment] = central_pc.get("/api/face-enrollments", headers=hod).json()
+    assert enrollment["student_id"] == newcomer
+
+
 def test_a_student_leaves_by_graduating_withdrawing_or_being_expelled(central_pc, hod):
     for n, reason in enumerate(("graduated", "withdrawn", "expelled"), start=1):
         student = add_student(central_pc, hod, f"ND/CS/24/00{n}")

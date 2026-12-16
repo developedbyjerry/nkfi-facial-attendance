@@ -54,7 +54,17 @@ class HasLeft(Exception):
     """The Student has left NKFI: nothing new can be done for them."""
 
     def __init__(self, student: Student) -> None:
+        assert student.left is not None  # noqa: S101 - raised only for Students who have left
         self.student = student
+        # Who, and how they left, for the HOD: "Ngozi Eze (ND/CS/24/001) has left NKFI
+        # (graduated)".
+        self.who = f"{student.name} ({student.matric_number}) has left NKFI ({student.left.reason})"
+
+
+def check_still_here(student: Student) -> None:
+    """Raise HasLeft for a Student who has left NKFI."""
+    if student.left:
+        raise HasLeft(student)
 
 
 def sees_every_department(department: str) -> bool:
@@ -573,8 +583,8 @@ def record_departure(
     still show them by Matric Number. Raise NotFound for any other Student, HasLeft if they
     have left already."""
     with db.connect() as conn:
-        # Overwrite the deleted face data in the database file, rather than leave it in
-        # free pages for anyone reading the file.
+        # Overwrite the deleted face data in the database file's pages rather than just
+        # free them. The rollback journal of this one transaction is deleted, not wiped.
         conn.execute("PRAGMA secure_delete = ON")
         row = conn.execute(
             "SELECT * FROM students WHERE id = ? AND department = ?", (student_id, department)
@@ -582,8 +592,7 @@ def record_departure(
         if row is None:
             raise NotFound
         student = _student(row)
-        if student.left:
-            raise HasLeft(student)
+        check_still_here(student)
         conn.execute(
             "UPDATE students SET left_at = ?, left_reason = ? WHERE id = ?",
             (now.isoformat(), reason, student_id),
@@ -617,9 +626,8 @@ def promote(db: Database, department: str, student_ids: Iterable[int]) -> int:
         if len(rows) != len(wanted):
             raise NotFound
         chosen = [_student(r) for r in rows]
-        gone = next((s for s in chosen if s.left), None)
-        if gone:
-            raise HasLeft(gone)
+        for student in chosen:
+            check_still_here(student)
         stuck = [s for s in chosen if s.level != "ND I"]
         if stuck:
             raise NotPromotable(stuck)
