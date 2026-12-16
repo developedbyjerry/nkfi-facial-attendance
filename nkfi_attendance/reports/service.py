@@ -68,32 +68,65 @@ class CourseAttendance:
 
 
 @dataclass(frozen=True)
+class TaughtByOthers:
+    """Another Department's Course, run in one of its Semesters, as the HOD of the Students
+    it is taught to sees it: only their own Students' attendance (ADR-0004)."""
+
+    department: directory.Department  # that runs it
+    semester: Semester
+    attendance: CourseAttendance
+
+
+@dataclass(frozen=True)
 class SemesterSummary:
     semester: Semester
     courses: tuple[CourseAttendance, ...]
+    taught_by_others: tuple[TaughtByOthers, ...]
 
 
 def semester_summary(db: Database, department: str, semester_id: int) -> SemesterSummary:
     """Each Course the Department's Semester runs, with each registered Student's Attendance
-    Rate. Raise directory.NotFound for a Semester outside the Department."""
+    Rate; and its own Students' on other Departments' Courses in Semesters overlapping this
+    one. Raise directory.NotFound for a Semester outside the Department."""
     semester = directory.get_semester(db, department, semester_id)
     held = session_files.held_class_sessions(db, department, semester_id)
-    courses: list[CourseAttendance] = []
-    for run in directory.semester_courses(db, department, semester_id):
-        sessions = [h for h in held if h.course_id == run.course.id]
-        students = [
-            _student_attendance(registration, sessions)
-            for registration in directory.list_course_registrations(
-                db, department, semester_id, run.course.id
-            )
-        ]
-        flagged = tuple(
-            FlaggedClassSession(h.id, h.opened_at, h.timing_flags)
-            for h in sessions
-            if h.timing_flags
+    courses = tuple(
+        _course_attendance(
+            run.course,
+            held,
+            directory.list_course_registrations(db, department, semester_id, run.course.id),
         )
-        courses.append(CourseAttendance(run.course, len(sessions), flagged, tuple(students)))
-    return SemesterSummary(semester, tuple(courses))
+        for run in directory.semester_courses(db, department, semester_id)
+    )
+    others = tuple(
+        TaughtByOthers(
+            directory.get_department(db, elsewhere.course.department),
+            elsewhere.semester,
+            _course_attendance(
+                elsewhere.course,
+                # Read on behalf of the Department that runs the Course: its master record.
+                session_files.held_class_sessions(
+                    db, elsewhere.course.department, elsewhere.semester.id
+                ),
+                list(elsewhere.registrations),
+            ),
+        )
+        for elsewhere in directory.registered_elsewhere(db, department, semester_id)
+    )
+    return SemesterSummary(semester, courses, others)
+
+
+def _course_attendance(
+    course: Course,
+    held: list[session_files.HeldClassSession],
+    registrations: list[directory.CourseRegistration],
+) -> CourseAttendance:
+    sessions = [h for h in held if h.course_id == course.id]
+    flagged = tuple(
+        FlaggedClassSession(h.id, h.opened_at, h.timing_flags) for h in sessions if h.timing_flags
+    )
+    students = tuple(_student_attendance(r, sessions) for r in registrations)
+    return CourseAttendance(course, len(sessions), flagged, students)
 
 
 def _student_attendance(

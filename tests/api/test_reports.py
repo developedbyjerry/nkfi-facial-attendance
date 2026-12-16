@@ -3,6 +3,7 @@ Central PC, counted from the Class Sessions imported from Session Files."""
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import OKAFORS_PIN
@@ -12,12 +13,14 @@ from tests.api.test_devices import (
     add_lecturer,
     add_student,
     build_pack,
+    install_key,
     load_pack,
     post,
+    register_device,
     run_course,
 )
 from tests.api.test_session_files import close, imported, session_file
-from tests.conftest import hod_of, login
+from tests.conftest import hod_of, login, machine
 
 
 def hold(
@@ -258,3 +261,57 @@ def test_a_class_session_dated_after_its_import_is_shown_flagged(
     com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
 
     assert [f["timing_flags"] for f in com111["flagged_class_sessions"]] == [["dated_after_import"]]
+
+
+# --- Their Students on other Departments' Courses (ADR-0004) -----------------------------------
+
+
+@pytest.fixture
+def gns101(tmp_path, central_pc, hod, lecture, clock, face_engine) -> dict:
+    """General Studies runs GNS 101 this Semester for Ngozi and Kemi of Computer Science and an
+    Electrical/Electronic Student. Mrs Adeyemi's laptop held one Class Session of it, at which
+    only Ngozi was marked, by hand."""
+    gns = hod_of(central_pc, "GNS")
+    ee_student = add_student(central_pc, hod_of(central_pc, "EE"), "ND/EE/24/010", "Musa Bala")
+    semester = post(central_pc, "/api/semesters", {**CURRENT_SEMESTER, "name": "GNS First"}, gns)[
+        "id"
+    ]
+    adeyemi = add_lecturer(central_pc, gns, "Mrs Funke Adeyemi")
+    students = [lecture["ngozi"], lecture["kemi"], ee_student]
+    course = run_course(central_pc, gns, semester, "GNS 101", adeyemi, students)
+    laptop = register_device(central_pc, gns, adeyemi, "Mrs Adeyemi's laptop")
+    with machine(tmp_path / "gns-laptop", clock, face_engine) as device:
+        assert device.post("/api/setup", json={"role": "capture_device"}).status_code == 201
+        assert install_key(device, laptop).status_code == 201
+        assert load_pack(device, build_pack(central_pc, gns, laptop["id"])).status_code == 200
+        gns_lecture = {"semester": semester, "com111": course, "ngozi": lecture["ngozi"]}
+        hold(central_pc, gns, device, gns_lecture, clock, by_hand=("ngozi",))
+    return {"semester": semester, "course": course, "ee_student": ee_student}
+
+
+def test_hods_see_their_own_students_rates_on_courses_other_departments_teach_them(
+    central_pc, hod, lecture, gns101
+):
+    found = summary(central_pc, hod, lecture["semester"])
+
+    assert [c["course"]["code"] for c in found["courses"]] == ["COM 111"]
+    [theirs] = found["taught_by_others"]
+    assert theirs["department"] == {"code": "GNS", "name": "General Studies"}
+    assert theirs["semester"] == {"id": gns101["semester"], "name": "GNS First"}
+    assert theirs["course"]["code"] == "GNS 101"
+    assert theirs["class_sessions"] == 1
+    rates = {s["student"]["name"]: (s["present"], s["exam_eligible"]) for s in theirs["students"]}
+    assert rates == {"Ngozi Eze": (1, True), "Kemi Ajayi": (0, False)}
+
+
+def test_other_departments_courses_show_only_in_semesters_overlapping_theirs(
+    central_pc, lecture, gns101
+):
+    ee = hod_of(central_pc, "EE")
+    other = post(central_pc, "/api/semesters", {**CURRENT_SEMESTER, "name": "EE First"}, ee)["id"]
+    [gns] = summary(central_pc, ee, other)["taught_by_others"]
+    assert [s["student"]["name"] for s in gns["students"]] == ["Musa Bala"]
+
+    later = {"name": "EE Second", "starts_on": "2027-03-15", "ends_on": "2027-07-30"}
+    after = post(central_pc, "/api/semesters", later, ee)["id"]
+    assert summary(central_pc, ee, after)["taught_by_others"] == []

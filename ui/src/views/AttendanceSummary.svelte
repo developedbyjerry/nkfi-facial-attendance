@@ -45,52 +45,82 @@
   Registration. Exam Eligibility needs 75%.
 </p>
 
+{#snippet courseAttendance(attendance: CourseAttendance, key: string, taughtBy: string | null)}
+  <section class="course" aria-labelledby={key}>
+    <h2 id={key}>
+      {attendance.course.code}
+      {attendance.course.title}
+    </h2>
+    {#if taughtBy}<p class="hint">{taughtBy}</p>{/if}
+    <p class="hint">{courseSummaryText(attendance)}</p>
+    {#each attendance.flagged_class_sessions as flagged (flagged.id)}
+      <p class="flag" role="note">
+        Timing flagged, the Class Session of {formatDateTime(flagged.opened_at)}: {timingFlagsText(
+          flagged.timing_flags,
+        )}
+      </p>
+    {/each}
+    {#if attendance.students.length === 0}
+      <p class="empty">No Students registered on {attendance.course.code}.</p>
+    {:else}
+      <ul class="register">
+        {#each attendance.students as row (row.student.id)}
+          <li
+            class:short={row.exam_eligible === false}
+            class:undecided={row.exam_eligible === null}
+          >
+            <span class="line-name">
+              {row.student.name}<span class="line-detail">{row.student.matric_number}</span>
+              {#each row.manual_marks as manual (manual.opened_at)}
+                <span class="line-detail manual">
+                  Manual Mark {formatDateTime(manual.opened_at)}: {manual.reason ??
+                    "no reason given"}
+                </span>
+              {/each}
+            </span>
+            <span class="line-note">
+              <span>{rateText(row)}</span>
+              <span class="eligibility">{eligibilityText(row.exam_eligible)}</span>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/snippet}
+
 {#if summary}
   {#if summary.courses.length === 0}
     <p class="empty">This Semester runs no Courses yet. Add them under Semesters.</p>
   {/if}
   {#each summary.courses as attendance (attendance.course.id)}
-    <section class="course" aria-labelledby="course-{attendance.course.id}">
-      <h2 id="course-{attendance.course.id}">
-        {attendance.course.code}
-        {attendance.course.title}
-      </h2>
-      <p class="hint">{courseSummaryText(attendance)}</p>
-      {#each attendance.flagged_class_sessions as flagged (flagged.id)}
-        <p class="flag" role="note">
-          Timing flagged, the Class Session of {formatDateTime(flagged.opened_at)}: {timingFlagsText(
-            flagged.timing_flags,
-          )}
-        </p>
-      {/each}
-      {#if attendance.students.length === 0}
-        <p class="empty">No Students registered on {attendance.course.code}.</p>
-      {:else}
-        <ul class="register">
-          {#each attendance.students as row (row.student.id)}
-            <li class:short={row.exam_eligible === false}>
-              <span class="line-name">
-                {row.student.name}<span class="line-detail">{row.student.matric_number}</span>
-                {#each row.manual_marks as manual (manual.opened_at)}
-                  <span class="line-detail manual">
-                    Manual Mark {formatDateTime(manual.opened_at)}: {manual.reason ??
-                      "no reason given"}
-                  </span>
-                {/each}
-              </span>
-              <span class="line-note">
-                <span>{rateText(row)}</span>
-                <span class="eligibility">{eligibilityText(row.exam_eligible)}</span>
-              </span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
+    {@render courseAttendance(attendance, `course-${attendance.course.id}`, null)}
   {/each}
+
+  {#if summary.taught_by_others.length > 0}
+    <h2 class="others-heading">Your Students on other Departments' Courses</h2>
+    <p class="hint">
+      Courses other Departments teach your Students in Semesters alongside this one. Only your own
+      Students show.
+    </p>
+    {#each summary.taught_by_others as other (`${other.semester.id}-${other.course.id}`)}
+      {@render courseAttendance(
+        other,
+        `taught-${other.semester.id}-${other.course.id}`,
+        `Taught by ${other.department.name} in ${other.semester.name}.`,
+      )}
+    {/each}
+  {/if}
 {/if}
 
 <style>
+  .others-heading {
+    margin: 1rem 0 0.25rem;
+  }
+
+  .others-heading + .hint {
+    margin: 0 0 1.5rem;
+  }
   .course {
     display: grid;
     gap: 0.75rem;
@@ -122,6 +152,11 @@
 
   .short .eligibility {
     color: var(--red);
+  }
+
+  .undecided .eligibility {
+    color: var(--muted);
+    font-weight: 400;
   }
 
   .manual {

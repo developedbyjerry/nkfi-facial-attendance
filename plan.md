@@ -117,7 +117,7 @@ Dependency rules:
 | #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
 | #12 ✅ | Session File handover | `session_files/`, `class_sessions/` (each Class Session's identity), `devices/crypto.py` (the signing key), `views/SessionFiles.svelte` |
-| #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
+| #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `directory/` (a Department's Students on other Departments' Courses, ADR-0004), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
 | #14 | Corrections, Void and Paper Class Sessions | `corrections/` |
 | #15 | Excel/PDF exports, Verification Codes | `reports/` |
 | #16 | Promotion, Student departure | `directory/` |

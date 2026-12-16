@@ -18,6 +18,7 @@ const student = (id: number, matric: string, name: string, department = "CS") =>
 
 const SUMMARY = {
   semester: { id: 1, name: "2026/2027 First" },
+  taught_by_others: [] as unknown[],
   courses: [
     {
       course: { id: 3, code: "COM 111", title: "Introduction to Computing" },
@@ -101,5 +102,41 @@ describe("AttendanceSummary", () => {
 
     expect(await screen.findByText("No Students registered on COM 112.")).toBeTruthy();
     expect(screen.getByText("0 Class Sessions imported.")).toBeTruthy();
+  });
+
+  it("shows the Department's own Students on Courses other Departments teach them", async () => {
+    centralPcAnswers([
+      200,
+      {
+        ...SUMMARY,
+        taught_by_others: [
+          {
+            department: { code: "GNS", name: "General Studies" },
+            semester: { id: 7, name: "GNS First" },
+            course: { id: 8, code: "GNS 101", title: "Use of English I" },
+            class_sessions: 2,
+            flagged_class_sessions: [],
+            students: [
+              {
+                student: student(1, "ND/CS/24/001", "Ngozi Eze"),
+                registered_at: local(5, 9, 0),
+                class_sessions: 2,
+                present: 1,
+                attendance_rate: 0.5,
+                exam_eligible: false,
+                manual_marks: [],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    render(AttendanceSummary, { semester: SEMESTER, onBack: vi.fn() });
+
+    const other = await screen.findByRole("region", { name: "GNS 101 Use of English I" });
+    expect(within(other).getByText(/Taught by General Studies in GNS First/)).toBeTruthy();
+    const ngozi = within(other).getByText("Ngozi Eze").closest("li") as HTMLElement;
+    expect(within(ngozi).getByText("1 of 2, 50%")).toBeTruthy();
+    expect(within(ngozi).getByText("Not eligible")).toBeTruthy();
   });
 });

@@ -35,29 +35,39 @@ def student_json(row: service.StudentAttendance) -> dict[str, object]:
     }
 
 
+def course_json(c: service.CourseAttendance) -> dict[str, object]:
+    return {
+        "course": {"id": c.course.id, "code": c.course.code, "title": c.course.title},
+        "class_sessions": c.class_sessions,
+        "flagged_class_sessions": [
+            {
+                "id": f.id,
+                "opened_at": f.opened_at.isoformat(),
+                "timing_flags": list(f.timing_flags),
+            }
+            for f in c.flagged
+        ],
+        "students": [student_json(s) for s in c.students],
+    }
+
+
 @router.get("/semesters/{semester_id}/attendance-summary")
 def attendance_summary(semester_id: int, department: HodDepartment, db: Db):
-    """Each Course the Semester runs, with each registered Student's Attendance Rate."""
+    """Each Course the Semester runs, with each registered Student's Attendance Rate; and the
+    Department's own Students on Courses other Departments teach them (ADR-0004)."""
     try:
         found = service.semester_summary(db, department, semester_id)
     except directory.NotFound:
         raise not_found() from None
     return {
         "semester": {"id": found.semester.id, "name": found.semester.name},
-        "courses": [
+        "courses": [course_json(c) for c in found.courses],
+        "taught_by_others": [
             {
-                "course": {"id": c.course.id, "code": c.course.code, "title": c.course.title},
-                "class_sessions": c.class_sessions,
-                "flagged_class_sessions": [
-                    {
-                        "id": f.id,
-                        "opened_at": f.opened_at.isoformat(),
-                        "timing_flags": list(f.timing_flags),
-                    }
-                    for f in c.flagged
-                ],
-                "students": [student_json(s) for s in c.students],
+                "department": {"code": t.department.code, "name": t.department.name},
+                "semester": {"id": t.semester.id, "name": t.semester.name},
+                **course_json(t.attendance),
             }
-            for c in found.courses
+            for t in found.taught_by_others
         ],
     }

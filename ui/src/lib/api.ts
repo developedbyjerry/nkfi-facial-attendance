@@ -566,9 +566,16 @@ export type CourseAttendance = {
   students: StudentAttendance[];
 };
 
+/** Another Department's Course, showing only the HOD's own Students on it (ADR-0004). */
+export type TaughtByOthers = CourseAttendance & {
+  department: DepartmentRef;
+  semester: { id: number; name: string };
+};
+
 export type AttendanceSummary = {
   semester: { id: number; name: string };
   courses: CourseAttendance[];
+  taught_by_others: TaughtByOthers[];
 };
 
 export const getAttendanceSummary = (semesterId: number) =>
