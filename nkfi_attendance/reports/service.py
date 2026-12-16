@@ -43,10 +43,11 @@ class StudentCorrection:
     status: Status
     reason: str
     corrected_at: datetime
+    void: bool  # its Class Session was voided since, so it counts for no one
 
 
 @dataclass(frozen=True)
-class VoidClassSession:
+class VoidNote:
     id: int
     opened_at: datetime
     reason: str
@@ -54,7 +55,7 @@ class VoidClassSession:
 
 
 @dataclass(frozen=True)
-class PaperClassSession:
+class PaperNote:
     id: int
     opened_at: datetime
     reason: str
@@ -93,8 +94,8 @@ class CourseAttendance:
     course: Course
     class_sessions: int  # not void
     flagged: tuple[FlaggedClassSession, ...]  # for the HOD to judge
-    void: tuple[VoidClassSession, ...]
-    paper: tuple[PaperClassSession, ...]
+    void: tuple[VoidNote, ...]
+    paper: tuple[PaperNote, ...]
     students: tuple[StudentAttendance, ...]
 
 
@@ -161,28 +162,29 @@ def _course_attendance(
         FlaggedClassSession(h.id, h.opened_at, h.timing_flags) for h in sessions if h.timing_flags
     )
     void = tuple(
-        VoidClassSession(h.id, h.opened_at, h.void.reason, h.void.voided_at)
+        VoidNote(h.id, h.opened_at, h.void.reason, h.void.voided_at)
         for h in of_course
         if h.void is not None
     )
     paper = tuple(
-        PaperClassSession(h.id, h.opened_at, h.paper.reason)
-        for h in sessions
-        if h.paper is not None
+        PaperNote(h.id, h.opened_at, h.paper.reason) for h in sessions if h.paper is not None
     )
-    made = corrections.corrections_of(db, [s.id for s in sessions])
-    students = tuple(_student_attendance(r, sessions, made) for r in registrations)
+    # Every Correction stays on reports, even in a Class Session voided afterwards.
+    made = corrections.corrections_of(db, [s.id for s in of_course])
+    students = tuple(_student_attendance(r, of_course, made) for r in registrations)
     return CourseAttendance(course, len(sessions), flagged, void, paper, students)
 
 
 def _student_attendance(
     registration: directory.CourseRegistration,
-    sessions: list[session_files.HeldClassSession],
+    of_course: list[session_files.HeldClassSession],
     made: list[corrections.Correction],
 ) -> StudentAttendance:
+    """Void Class Sessions count for no one, but their Corrections still show."""
     student = registration.student
     registered_on = registration.registered_at.astimezone().date()
-    counted = [s for s in sessions if s.opened_at.astimezone().date() >= registered_on]
+    expected = [s for s in of_course if s.opened_at.astimezone().date() >= registered_on]
+    counted = [s for s in expected if s.void is None]
     present = 0
     manual: list[ManualMark] = []
     for session in counted:
@@ -192,13 +194,18 @@ def _student_attendance(
             present += 1
             if mark.method == "manual":
                 manual.append(ManualMark(session.opened_at, mark.manual_reason, mark.on_paper))
-    opened = {s.id: s.opened_at for s in counted}
+    expected_by_id = {s.id: s for s in expected}
     corrected = tuple(
         StudentCorrection(
-            opened[c.class_session_id], c.status_before, c.status, c.reason, c.corrected_at
+            expected_by_id[c.class_session_id].opened_at,
+            c.status_before,
+            c.status,
+            c.reason,
+            c.corrected_at,
+            expected_by_id[c.class_session_id].void is not None,
         )
         for c in made
-        if c.student.id == student.id and c.class_session_id in opened
+        if c.student.id == student.id and c.class_session_id in expected_by_id
     )
     return StudentAttendance(
         student, registration.registered_at, len(counted), present, tuple(manual), corrected

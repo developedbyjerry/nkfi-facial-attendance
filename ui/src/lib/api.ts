@@ -563,6 +563,8 @@ export type CorrectionNote = {
   status: MarkStatus;
   reason: string;
   corrected_at: string;
+  /** Its Class Session was voided since: kept on record, counted for no one. */
+  void: boolean;
 };
 
 /**

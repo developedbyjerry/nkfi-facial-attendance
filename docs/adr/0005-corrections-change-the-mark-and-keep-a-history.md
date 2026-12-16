@@ -12,6 +12,9 @@ An HOD fixes the master record on the Central PC (#14). Three things change a Cl
 
 - A Session File imported **after** the same lecture was typed in alone becomes a second Class Session of that lecture. The HOD voids one and, if the imported one should keep its scans, finishes it on paper. The app does not detect the overlap yet.
 - A paper sheet is typed in once per Class Session; later fixes to it are Corrections.
+- Typing in a paper sheet is not a Correction: it is the sheet entering the record, kept as `on_paper` marks with the sheet's reason and the time it was typed in. Voiding is kept on the Class Session itself. Later changes to either are Corrections.
+- Intent item 6 says every Present mark of a Paper Class Session is a Manual Mark. That holds for one typed in alone, including a mark later corrected to Present, which becomes a Manual Mark with the Correction's reason. A sheet that finishes an imported Class Session keeps the scans made before the laptop failed, as #14 asks, so there only the sheet's marks are Manual Marks.
+- Corrections stay on reports even when their Class Session is voided afterwards, marked as such.
 
 ## Considered Options
 

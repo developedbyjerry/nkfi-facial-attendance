@@ -98,6 +98,10 @@ _Avoid_: Unscheduled, illegal
 One sitting of one **Course**, run by one **Lecturer**, with a date and start time, which the **Lecturer** opens and closes. It expects the **Students** registered on the Course when it opens; closing marks every one not marked Present Absent, and a closed Class Session can't be reopened on the **Capture Device**.
 _Avoid_: Lecture, class, period, session (alone)
 
+**Held Class Session**:
+A **Class Session** in the **Central PC**'s master record: imported from a **Session File**, or typed in as a **Paper Class Session**. Only held Class Sessions that aren't void count toward an **Attendance Rate**. The code's and the API's word (`/api/held-class-sessions`); screens say Class Session.
+_Avoid_: Imported session (a paper one isn't imported), central session
+
 **Void Class Session**:
 A **Class Session** the **HOD** has cancelled, with a reason, because it was opened by mistake. It stays on record but counts toward no one's **Attendance Rate**, and takes no more changes.
 _Avoid_: Deleted session, cancelled lecture

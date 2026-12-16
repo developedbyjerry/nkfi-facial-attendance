@@ -401,6 +401,7 @@ def test_the_summary_shows_corrections_voids_and_paper_class_sessions(
             "status": "present",
             "reason": "Signed in late",
             "corrected_at": "2027-01-11T11:05:00+00:00",
+            "void": False,
         }
     ]
     assert row_of(com111, lecture["ngozi"])["corrections"] == []
@@ -440,3 +441,38 @@ def test_the_semesters_class_sessions_are_listed_for_the_hod_to_fix(
         ).status_code
         == 404
     )
+
+
+def test_a_correction_to_present_in_a_paper_class_session_is_a_manual_mark(
+    central_pc, hod, lecture, clock
+):
+    """With no laptop, every Present mark in it was made by hand."""
+    clock.advance(hours=4)
+    paper = enter_paper(central_pc, hod, lecture, [lecture["ngozi"]]).json()
+
+    correct(central_pc, hod, paper["id"], lecture["kemi"], "present", "Her name was on page two")
+
+    kemi = mark_of(held(central_pc, hod, paper["id"]), lecture["kemi"])
+    assert (kemi["status"], kemi["method"], kemi["reason"]) == (
+        "present",
+        "manual",
+        "Her name was on page two",
+    )
+    com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
+    assert [m["reason"] for m in row_of(com111, lecture["kemi"])["manual_marks"]] == [
+        "Her name was on page two"
+    ]
+
+
+def test_the_summary_keeps_corrections_of_a_class_session_voided_afterwards(
+    central_pc, hod, capture_device, lecture, clock
+):
+    session = hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    correct(central_pc, hod, session["id"], lecture["kemi"], "present", "Signed the register")
+    void(central_pc, hod, session["id"], "Opened by mistake")
+
+    com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
+
+    [kept] = row_of(com111, lecture["kemi"])["corrections"]
+    assert (kept["reason"], kept["void"]) == ("Signed the register", True)
+    assert row_of(com111, lecture["kemi"])["present"] == 0

@@ -10,7 +10,7 @@ from nkfi_attendance.clock import Clock
 from nkfi_attendance.corrections import service
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import current_department, get_clock, get_db, not_found
-from nkfi_attendance.session_files.routes import imported_json, void_json
+from nkfi_attendance.session_files.models import imported_json, void_json
 
 router = APIRouter(prefix="/api", tags=["corrections"])
 
@@ -67,7 +67,7 @@ def correction_json(c: service.Correction) -> dict[str, object]:
     }
 
 
-def held_json(found: service.HeldClassSession) -> dict[str, object]:
+def held_json(found: service.HeldWithCorrections) -> dict[str, object]:
     return {
         **imported_json(found.class_session),
         "corrections": [correction_json(c) for c in found.corrections],
@@ -126,7 +126,7 @@ def correct(
         )
     except service.NotFound:
         raise not_found() from None
-    except service.VoidClassSession:
+    except service.IsVoid:
         raise HTTPException(409, VOID_TAKES_NOTHING) from None
     except service.AlreadyHeld as error:
         raise HTTPException(
@@ -166,7 +166,7 @@ def finish_on_paper(
         )
     except service.NotFound:
         raise not_found() from None
-    except service.VoidClassSession:
+    except service.IsVoid:
         raise HTTPException(409, VOID_TAKES_NOTHING) from None
     except service.AlreadyOnPaper:
         raise HTTPException(

@@ -88,13 +88,15 @@
               {row.student.name}<span class="line-detail">{row.student.matric_number}</span>
               {#each row.manual_marks as manual (manual.opened_at)}
                 <span class="line-detail manual">
-                  {manual.paper ? "On paper" : "Manual Mark"}
+                  {manual.paper ? "Manual Mark on paper" : "Manual Mark"}
                   {formatDateTime(manual.opened_at)}: {manual.reason ?? "no reason given"}
                 </span>
               {/each}
               {#each row.corrections as correction (correction.corrected_at)}
                 <span class="line-detail corrected">
-                  Corrected {formatDateTime(correction.opened_at)}, {correctionText(correction)}
+                  Corrected {formatDateTime(correction.opened_at)}, {correctionText(
+                    correction,
+                  )}{correction.void ? " (Class Session voided since)" : ""}
                 </span>
               {/each}
             </span>

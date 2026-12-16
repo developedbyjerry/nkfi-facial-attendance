@@ -100,7 +100,7 @@ nkfi_attendance/<module>/
 Dependency rules:
 
 - `routes.py` calls its own `service.py` and the shared `deps.py`.
-- A module uses another module only through that module's `service.py`, never its `routes.py`, and never by querying its tables. For example, `access` asks `directory.service.get_department`.
+- A module uses another module only through that module's `service.py`, never its `routes.py`, and never by querying its tables. Its `models.py` may hold the JSON shape of its records for another module's routes to reuse, as `session_files/models.py` does for Class Sessions. For example, `access` asks `directory.service.get_department`.
 - `face/` is the only code that touches model files or ONNX Runtime (ADR-0002).
 - `app.py` includes the routers and nothing else. No route logic lives there.
 

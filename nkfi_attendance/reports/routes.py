@@ -40,6 +40,7 @@ def student_json(row: service.StudentAttendance) -> dict[str, object]:
                 "status": c.status,
                 "reason": c.reason,
                 "corrected_at": c.corrected_at.isoformat(),
+                "void": c.void,
             }
             for c in row.corrections
         ],

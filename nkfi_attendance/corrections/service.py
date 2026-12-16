@@ -32,7 +32,7 @@ from nkfi_attendance.timetable import service as timetable
 __all__ = ["NotFound"]
 
 
-class VoidClassSession(Exception):
+class IsVoid(Exception):
     """A Void Class Session takes no Corrections and no paper sheet."""
 
 
@@ -92,14 +92,19 @@ def correct(
 ) -> Correction:
     """Change a Student's mark in the Department's Class Session, keeping the Correction.
     Raise NotFound (no such Class Session, or no mark for the Student in it),
-    VoidClassSession or AlreadyHeld."""
+    IsVoid or AlreadyHeld. In a Class Session typed in from paper alone, a mark corrected
+    to Present is a Manual Mark with the Correction's reason: no laptop made it."""
     with db.connect() as conn:
-        if session_files.held_state(conn, department, session_id).void:
-            raise VoidClassSession
+        state = session_files.held_state(conn, department, session_id)
+        if state.void:
+            raise IsVoid
         before = session_files.mark_status(conn, session_id, student_id)
         if before == status:
             raise AlreadyHeld(status)
-        session_files.set_mark_status(conn, session_id, student_id, status)
+        if state.paper_only and status == "present":
+            session_files.mark_by_hand(conn, session_id, student_id, reason, now)
+        else:
+            session_files.set_mark_status(conn, session_id, student_id, status)
         correction_id: int = conn.execute(
             "INSERT INTO corrections (class_session_id, student_id, status_before, status,"
             " reason, corrected_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
@@ -148,17 +153,17 @@ def corrections_of(db: Database, session_ids: list[int]) -> list[Correction]:
 
 
 @dataclass(frozen=True)
-class HeldClassSession:
+class HeldWithCorrections:
     """A Class Session in the master record, with its names and Corrections."""
 
     class_session: session_files.ImportedClassSession
     corrections: tuple[Correction, ...]
 
 
-def get_held(db: Database, department: str, session_id: int) -> HeldClassSession:
+def get_held(db: Database, department: str, session_id: int) -> HeldWithCorrections:
     """Raise NotFound for a Class Session outside the Department."""
     session = session_files.get_imported(db, department, session_id)
-    return HeldClassSession(session, tuple(corrections_of(db, [session_id])))
+    return HeldWithCorrections(session, tuple(corrections_of(db, [session_id])))
 
 
 @dataclass(frozen=True)
@@ -211,12 +216,12 @@ def finish_on_paper(
 ) -> None:
     """Type in the paper sheet of a Class Session the laptop handed over part-way: each
     Student the sheet shows Present who isn't already becomes a Manual Mark, and the marks
-    already scanned stay. Raise NotFound, VoidClassSession, AlreadyOnPaper or
+    already scanned stay. Raise NotFound, IsVoid, AlreadyOnPaper or
     NotRegistered (a Student the Class Session didn't expect)."""
     with db.connect() as conn:
         state = session_files.held_state(conn, department, session_id)
         if state.void:
-            raise VoidClassSession
+            raise IsVoid
         if state.paper:
             raise AlreadyOnPaper
         statuses: dict[int, Status] = {}

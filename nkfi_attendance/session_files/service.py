@@ -609,19 +609,24 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
 class HeldState:
     paper: bool
     void: bool
+    paper_only: bool  # typed in from its sheet alone, with no Capture Device
 
 
 def held_state(conn: sqlite3.Connection, department: str, session_id: int) -> HeldState:
     """Whether the Department's Class Session is on paper or void. Raise directory.NotFound
     for one outside the Department."""
     row = conn.execute(
-        "SELECT paper_reason, void_reason FROM central_class_sessions"
+        "SELECT paper_reason, void_reason, capture_device_id FROM central_class_sessions"
         " WHERE id = ? AND department = ?",
         (session_id, department),
     ).fetchone()
     if row is None:
         raise directory.NotFound
-    return HeldState(row["paper_reason"] is not None, row["void_reason"] is not None)
+    return HeldState(
+        row["paper_reason"] is not None,
+        row["void_reason"] is not None,
+        row["capture_device_id"] is None,
+    )
 
 
 def mark_status(conn: sqlite3.Connection, session_id: int, student_id: int) -> Status:
@@ -644,6 +649,18 @@ def set_mark_status(
         "UPDATE central_attendance_marks SET status = ?"
         " WHERE class_session_id = ? AND student_id = ?",
         (status, session_id, student_id),
+    )
+
+
+def mark_by_hand(
+    conn: sqlite3.Connection, session_id: int, student_id: int, reason: str, at: datetime
+) -> None:
+    """A Present mark the HOD makes in a Class Session with no laptop: a Manual Mark."""
+    conn.execute(
+        "UPDATE central_attendance_marks"
+        " SET status = 'present', method = 'manual', manual_reason = ?, marked_at = ?"
+        " WHERE class_session_id = ? AND student_id = ?",
+        (reason, at.isoformat(), session_id, student_id),
     )
 
 
