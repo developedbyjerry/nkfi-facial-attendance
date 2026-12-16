@@ -132,7 +132,7 @@ def test_the_hod_is_warned_when_the_backup_drive_is_unplugged(central_pc, hod, d
     s = status(central_pc)
     assert s["drive_present"] is False
     assert s["warnings"] == ["drive_missing"]
-    assert s["last_attempt"]["problem"] == "drive_missing"
+    assert s["last_failure"]["problem"] == "drive_missing"
 
 
 def test_the_hod_is_warned_when_the_last_backup_is_too_old(central_pc, hod, drive, clock):
@@ -144,6 +144,31 @@ def test_the_hod_is_warned_when_the_last_backup_is_too_old(central_pc, hod, driv
     assert status(central_pc)["warnings"] == ["drive_missing"]  # due today: not late yet
     clock.advance(days=1)
     assert status(central_pc)["warnings"] == ["drive_missing", "overdue"]
+
+
+def test_backups_go_on_after_the_pcs_clock_is_set_back(central_pc, hod, drive, clock):
+    """A flat CMOS battery resets the date; the last backup then looks to be in the future."""
+    set_up_backups(central_pc, hod, drive, "weekly")
+    clock.advance(days=-400)
+
+    check(central_pc)
+
+    kept = backups_on(drive)
+    assert len(kept) == 2
+    assert any(name.startswith("nkfi-backup-2025-12-") for name in kept)
+
+
+def test_a_backup_made_under_a_clock_set_back_is_kept(central_pc, hod, drive, clock):
+    set_up_backups(central_pc, hod, drive, "daily")
+    for _ in range(5):
+        clock.advance(days=1)
+        check(central_pc)
+    clock.advance(days=-400)
+
+    r = central_pc.post("/api/backups", headers=login(central_pc, "CS", "4821"))
+
+    assert r.json()["file_name"] in backups_on(drive)
+    assert len(backups_on(drive)) == 5
 
 
 def test_backing_up_now_makes_a_backup_even_when_none_is_due(central_pc, hod, drive, clock):
@@ -208,14 +233,39 @@ def records(central_pc, hod, face_engine) -> dict[str, int]:
     """A Department's records with face data in them: a Lecturer, a Semester, an enrolled
     Student on a Course."""
     from tests.api.conftest import NGOZI, enroll
-    from tests.api.test_devices import CURRENT_SEMESTER, add_lecturer, add_student, post, run_course
+    from tests.api.test_corrections import enter_paper
+    from tests.api.test_devices import (
+        CURRENT_SEMESTER,
+        add_lecturer,
+        add_student,
+        post,
+        register_device,
+        run_course,
+    )
 
     okafor = add_lecturer(central_pc, hod, "Dr Chinedu Okafor")
     semester = post(central_pc, "/api/semesters", CURRENT_SEMESTER, hod)["id"]
     ngozi = add_student(central_pc, hod, "ND/CS/24/001", "Ngozi Eze")
-    run_course(central_pc, hod, semester, "COM 111", okafor, [ngozi])
+    com111 = run_course(central_pc, hod, semester, "COM 111", okafor, [ngozi])
     enroll(central_pc, hod, face_engine, ngozi, "ngozi", NGOZI)
-    return {"semester": semester, "ngozi": ngozi}
+    register_device(central_pc, hod, okafor)
+    lecture = {"semester": semester, "com111": com111}
+    held_on_paper = enter_paper(
+        central_pc,
+        hod,
+        lecture,
+        [ngozi],
+        opened_at="2027-01-08T08:00:00+01:00",
+        closed_at="2027-01-08T10:00:00+01:00",
+    )
+    assert held_on_paper.status_code == 201, held_on_paper.text
+    sheet = central_pc.get(f"/api/semesters/{semester}/attendance-summary/sheet.xlsx", headers=hod)
+    assert sheet.status_code == 200, sheet.text
+    return {
+        "semester": semester,
+        "ngozi": ngozi,
+        "code": sheet.headers["X-Verification-Code"],
+    }
 
 
 def made_backup(central_pc, hod, drive) -> bytes:
@@ -276,6 +326,9 @@ def test_a_backup_restores_onto_a_fresh_central_pc_with_every_record(
             "/api/semesters",
             f"/api/semesters/{records['semester']}/courses",
             f"/api/students/{records['ngozi']}/face-enrollment",
+            f"/api/semesters/{records['semester']}/attendance-summary",
+            "/api/capture-devices",
+            f"/api/attendance-sheets/{records['code']}",
         )
     }
 
@@ -340,7 +393,7 @@ def test_the_offsite_copy_is_the_encrypted_backup_and_nothing_more(
 
     assert offsite.uploads == {"nkfi-attendance-latest.nkfibackup": content}
     assert b"ngozi-1" not in content
-    assert status(central_pc)["last_attempt"]["offsite"] == "copied"
+    assert status(central_pc)["last_backup"]["offsite"] == "copied"
 
 
 def test_without_internet_the_backup_drive_still_gets_its_backup(central_pc, hod, drive, offsite):
@@ -350,15 +403,42 @@ def test_without_internet_the_backup_drive_still_gets_its_backup(central_pc, hod
     made_backup(central_pc, hod, drive)
 
     s = status(central_pc)
-    assert s["last_attempt"]["offsite"] == "failed"
+    assert s["last_backup"]["offsite"] == "failed"
     assert s["warnings"] == ["offsite_failed"]
+
+
+def test_an_offsite_copy_that_breaks_never_costs_the_usb_backup(
+    central_pc, hod, drive, offsite, clock
+):
+    set_up_offsite(central_pc, hod)
+    offsite.broken = True  # an error nobody foresaw, such as a mistyped address
+
+    made_backup(central_pc, hod, drive)
+    clock.advance(minutes=5)
+    check(central_pc)  # the next check finds the backup made, so makes no other
+
+    assert len(backups_on(drive)) == 1
+    assert status(central_pc)["warnings"] == ["offsite_failed"]
+
+
+def test_a_failed_offsite_copy_is_still_warned_about_while_the_drive_is_missing(
+    central_pc, hod, drive, offsite, clock
+):
+    set_up_offsite(central_pc, hod)
+    offsite.offline = True
+    made_backup(central_pc, hod, drive)
+    drive.rename(drive.with_name("elsewhere"))
+    clock.advance(days=1)
+    check(central_pc)
+
+    assert status(central_pc)["warnings"] == ["drive_missing", "offsite_failed"]
 
 
 def test_with_no_offsite_copy_set_up_nothing_leaves_the_pc(central_pc, hod, drive, offsite):
     made_backup(central_pc, hod, drive)
 
     assert offsite.uploads == {}
-    assert status(central_pc)["last_attempt"]["offsite"] is None
+    assert status(central_pc)["last_backup"]["offsite"] is None
 
 
 def test_the_supabase_key_is_never_shown_again(central_pc, hod):

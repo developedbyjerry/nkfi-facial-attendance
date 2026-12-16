@@ -43,7 +43,8 @@ def machine(
     """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing, no
     waiting for the disk and no font embedded in PDFs keep the suite fast; test_access covers
     the production settings, test_devices covers Windows DPAPI, and test_reports the font.
-    The backup timer doesn't run on its own: test_backup calls its check() on the fake clock."""
+    The backup timer doesn't run on its own: test_backup calls its check() on the fake clock,
+    and an Off-site Copy uploads before the request returns."""
     app = create_app(
         data_dir=data_dir,
         clock=clock,
@@ -55,6 +56,7 @@ def machine(
         sheet_fonts=sheet_fonts,
         backup_check_seconds=None,
         offsite=offsite or FakeOffsite(),
+        offsite_in_background=False,
     )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine

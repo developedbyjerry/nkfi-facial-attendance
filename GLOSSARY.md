@@ -204,6 +204,10 @@ _Avoid_: Flash, external disk, backup location
 How often a **Backup** falls due: every day, week, two weeks or 30 days, counted in days on the **Central PC**'s clock from the last one. It has no set hour: the Central PC backs up when the app starts and every few minutes while it runs, so a backup missed while the power was off is made as soon as the PC is back on. Each HOD is warned once a backup is a day past due.
 _Avoid_: Schedule, frequency, backup time
 
+**Backup Timer**:
+What makes **Backups** without anyone asking: it checks when the app starts on the **Central PC** and every few minutes while it runs, and makes a Backup whenever one is due by the **Backup Interval**.
+_Avoid_: Scheduler, cron, job
+
 **Recovery Key**:
 Twenty-four letters and digits in groups of four, made once on the **Central PC**, that encrypt and open every **Backup** it makes. The **HOD** writes it on paper and keeps it apart from the **Backup Drive**. It is restored along with the record, so later Backups open with the same key.
 _Avoid_: Password, passphrase, Key Code, Device Key

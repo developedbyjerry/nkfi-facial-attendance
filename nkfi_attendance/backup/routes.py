@@ -5,13 +5,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from nkfi_attendance.backup import service
 from nkfi_attendance.backup.offsite import OffsiteSettings
-from nkfi_attendance.backup.service import BackupTimer, Interval
+from nkfi_attendance.backup.service import BackupInterval, BackupTimer
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
-from nkfi_attendance.deps import current_department, get_clock, get_db
+from nkfi_attendance.deps import current_department, get_backup_timer, get_clock, get_db
 from nkfi_attendance.machine import service as machine
 
 router = APIRouter(prefix="/api", tags=["backup"])
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/api", tags=["backup"])
 Db = Annotated[Database, Depends(get_db)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 HodDepartment = Annotated[str, Depends(current_department)]
+Timer = Annotated[BackupTimer, Depends(get_backup_timer)]
 
 MAX_BACKUP = 2 * 1024**3  # far above a Central PC's database; refuses a wrong, huge file
 
@@ -28,13 +30,9 @@ DRIVE_MISSING = (
 )
 
 
-def get_backup_timer(request: Request) -> BackupTimer:
-    return request.app.state.backup_timer
-
-
 class SettingsRequest(BaseModel):
     folder: str = Field(min_length=1)
-    interval: Interval
+    interval: BackupInterval
 
 
 class OffsiteRequest(BaseModel):
@@ -54,28 +52,27 @@ class OffsiteRequest(BaseModel):
 def _backup_json(backup: service.Backup | None):
     if backup is None:
         return None
-    return {"made_at": backup.made_at.isoformat(), "file_name": backup.file_name}
+    return {
+        "made_at": backup.made_at.isoformat(),
+        "file_name": backup.file_name,
+        "offsite": backup.offsite,
+    }
 
 
 @router.get("/backup")
 def backup_status(_: HodDepartment, db: Db, clock: ClockDep):
-    s = service.status(db, clock.now())
-    attempt = s.last_attempt
+    status = service.status(db, clock.now())
+    settings, offsite, failure = status.settings, status.offsite, status.last_failure
     return {
-        "settings": s.settings
-        and {"folder": str(s.settings.folder), "interval": s.settings.interval},
+        "settings": settings and {"folder": str(settings.folder), "interval": settings.interval},
         # The key stays on the Central PC: only where the copy goes is shown.
-        "offsite": s.offsite and {"url": s.offsite.url, "bucket": s.offsite.bucket},
-        "drive_present": s.drive_present,
-        "last_backup": _backup_json(s.last_backup),
-        "last_attempt": attempt
-        and {
-            "attempted_at": attempt.attempted_at.isoformat(),
-            "problem": attempt.problem,
-            "offsite": attempt.offsite,
-        },
-        "next_due_on": s.next_due_on and s.next_due_on.isoformat(),
-        "warnings": list(s.warnings),
+        "offsite": offsite and {"url": offsite.url, "bucket": offsite.bucket},
+        "drive_present": status.drive_present,
+        "last_backup": _backup_json(status.last_backup),
+        "last_failure": failure
+        and {"attempted_at": failure.attempted_at.isoformat(), "problem": failure.problem},
+        "next_due_on": status.next_due_on and status.next_due_on.isoformat(),
+        "warnings": list(status.warnings),
     }
 
 
@@ -85,7 +82,7 @@ def set_backup_settings(
     department: HodDepartment,
     db: Db,
     clock: ClockDep,
-    timer: Annotated[BackupTimer, Depends(get_backup_timer)],
+    timer: Timer,
 ):
     """Save where backups go and how often, then make one straight away if it is due."""
     folder = Path(body.folder.strip())
@@ -119,7 +116,7 @@ def get_recovery_key(_: HodDepartment, db: Db):
 
 
 @router.post("/backups", status_code=201)
-def back_up_now(_: HodDepartment, timer: Annotated[BackupTimer, Depends(get_backup_timer)]):
+def back_up_now(_: HodDepartment, timer: Timer):
     try:
         return _backup_json(timer.back_up_now())
     except service.NotSetUp:
@@ -141,11 +138,15 @@ async def restore(
     recovery_key: Annotated[str, Header(alias="X-Recovery-Key")] = "",
 ):
     """A backup file's bytes, opened with the Recovery Key, onto a machine not set up yet."""
+    too_large = HTTPException(413, "That file is too large to be a backup")
+    if int(request.headers.get("content-length") or 0) > MAX_BACKUP:
+        raise too_large
     content = await request.body()
     if len(content) > MAX_BACKUP:
-        raise HTTPException(413, "That file is too large to be a backup")
+        raise too_large
     try:
-        service.restore(db, content, recovery_key)
+        # Decrypting and checking a whole database is slow: keep it off the event loop.
+        await run_in_threadpool(service.restore, db, content, recovery_key)
     except machine.AlreadySetUp:
         raise HTTPException(
             409, "This machine is already set up. Restore a backup only onto a fresh Central PC"

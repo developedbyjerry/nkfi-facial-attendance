@@ -73,10 +73,13 @@
     });
 
   async function showKey(): Promise<void> {
+    busy = true;
     try {
       recoveryKey = (await getRecoveryKey()).recovery_key;
     } catch (error) {
       say(errorText(error), "error");
+    } finally {
+      busy = false;
     }
   }
 
@@ -157,7 +160,9 @@
     <div class="recovery-key"><KeyCode code={recoveryKey} label="Recovery Key" /></div>
   {:else}
     <div class="actions">
-      <button type="button" class="quiet" onclick={showKey}>Show the Recovery Key</button>
+      <button type="button" class="quiet" onclick={showKey} disabled={busy}>
+        Show the Recovery Key
+      </button>
     </div>
   {/if}
 </section>
@@ -168,8 +173,8 @@
     {#if status?.offsite}
       Each backup is also uploaded to the {status.offsite.bucket} bucket at {status.offsite.url}
       when this PC has internet.
-      {#if status.last_attempt?.offsite === "copied"}
-        Last copied {formatDateTime(status.last_attempt.attempted_at)}.
+      {#if status.last_backup?.offsite === "copied"}
+        Last copied {formatDateTime(status.last_backup.made_at)}.
       {/if}
       Saving again replaces these settings.
     {:else}
@@ -196,13 +201,6 @@
 </form>
 
 <style>
-  .warning {
-    margin: 0 0 1rem;
-    padding: 0.75rem 1rem;
-    border-left: 6px solid var(--red);
-    background: var(--red-wash);
-  }
-
   .entry {
     margin-top: 2rem;
   }

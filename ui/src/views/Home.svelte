@@ -48,7 +48,7 @@
 <h1>{department.name}</h1>
 <p class="lede">You're logged in as this Department's HOD.</p>
 {#if warnings.length > 0}
-  <section class="backup-warning" role="alert" aria-labelledby="backup-warning-title">
+  <section class="warning backup-warning" role="alert" aria-labelledby="backup-warning-title">
     <h2 id="backup-warning-title">Backups need you</h2>
     {#each warnings as warning (warning)}
       <p>{warning}</p>
@@ -72,10 +72,7 @@
     display: grid;
     justify-items: start;
     gap: 0.5rem;
-    margin: 0 0 1.5rem;
-    padding: 0.9rem 1.1rem;
-    border-left: 6px solid var(--red);
-    background: var(--red-wash);
+    margin-bottom: 1.5rem;
   }
 
   .backup-warning h2,

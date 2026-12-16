@@ -77,6 +77,7 @@ def create_app(
     ui_dir: Path = UI_DIR,
     backup_check_seconds: float | None = 300,
     offsite: OffsiteFactory = SupabaseStorage,
+    offsite_in_background: bool = True,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -96,7 +97,11 @@ def create_app(
     app.state.liveness_checks = LivenessChecks(liveness_rules or LivenessRules())
     app.state.sheet_fonts = sheet_fonts
     app.state.backup_timer = BackupTimer(
-        app.state.db, app.state.clock, offsite, every_seconds=backup_check_seconds
+        app.state.db,
+        app.state.clock,
+        offsite,
+        every_seconds=backup_check_seconds,
+        offsite_in_background=offsite_in_background,
     )
 
     @app.get("/api/health")

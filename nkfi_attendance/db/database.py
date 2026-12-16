@@ -15,7 +15,7 @@ class NotADatabase(Exception):
 
 
 class NewerSchema(Exception):
-    """The snapshot comes from a newer version of the app than this one."""
+    """The database's bytes come from a newer version of the app than this one."""
 
 
 class Database:
@@ -46,7 +46,7 @@ class Database:
         finally:
             conn.close()
 
-    def snapshot(self) -> bytes:
+    def dump(self) -> bytes:
         """The whole database as one consistent file's bytes, taken while the app runs."""
         copy = sqlite3.connect(":memory:")
         try:
@@ -56,14 +56,14 @@ class Database:
         finally:
             copy.close()
 
-    def replace_with(self, snapshot: bytes, accept: Callable[[sqlite3.Connection], None]) -> None:
-        """Make the database a copy of `snapshot`, brought up to this version's schema.
+    def replace_with(self, dumped: bytes, accept: Callable[[sqlite3.Connection], None]) -> None:
+        """Make the database a copy of `dumped`, brought up to this version's schema.
         `accept` sees the copy first and raises to refuse it. Raise NotADatabase or
         NewerSchema if it can't be used."""
         copy = sqlite3.connect(":memory:")
         try:
             try:
-                copy.deserialize(snapshot)
+                copy.deserialize(dumped)
                 [check] = copy.execute("PRAGMA quick_check").fetchone()
                 version: int = copy.execute("PRAGMA user_version").fetchone()[0]
             except sqlite3.DatabaseError:

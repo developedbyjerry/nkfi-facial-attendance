@@ -19,27 +19,31 @@ import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from nkfi_attendance.backup.offsite import (
-    OffsiteFactory,
-    OffsiteSettings,
-    OffsiteUnreachable,
-)
+from nkfi_attendance.backup.offsite import OffsiteFactory, OffsiteSettings, OffsiteUnreachable
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database, NewerSchema, NotADatabase
 from nkfi_attendance.machine import service as machine
 
 log = logging.getLogger(__name__)
 
-Interval = Literal["daily", "weekly", "fortnightly", "monthly"]
-INTERVALS: tuple[Interval, ...] = get_args(Interval)
-INTERVAL_DAYS: dict[Interval, int] = {"daily": 1, "weekly": 7, "fortnightly": 14, "monthly": 30}
+BackupInterval = Literal["daily", "weekly", "fortnightly", "monthly"]
+INTERVAL_DAYS: dict[BackupInterval, int] = {
+    "daily": 1,
+    "weekly": 7,
+    "fortnightly": 14,
+    "monthly": 30,
+}
 
-Warning = Literal["not_set_up", "drive_missing", "never_backed_up", "overdue", "offsite_failed"]
+BackupWarning = Literal[
+    "not_set_up", "drive_missing", "never_backed_up", "overdue", "offsite_failed"
+]
+BackupProblem = Literal["drive_missing", "write_failed"]
+OffsiteResult = Literal["copied", "failed"]
 
 KEEP_BACKUPS = 5  # older backups on the Backup Drive are deleted, with the face data they hold
 FILE_PREFIX = "nkfi-backup-"
@@ -87,21 +91,20 @@ class NotFromACentralPc(Exception):
 @dataclass(frozen=True)
 class BackupSettings:
     folder: Path
-    interval: Interval
+    interval: BackupInterval
 
 
 @dataclass(frozen=True)
 class Backup:
     made_at: datetime
     file_name: str
+    offsite: OffsiteResult | None  # None: no Off-site Copy set up, or not tried yet
 
 
 @dataclass(frozen=True)
-class Attempt:
+class FailedAttempt:
     attempted_at: datetime
-    file_name: str | None
-    problem: str | None
-    offsite: str | None
+    problem: BackupProblem
 
 
 @dataclass(frozen=True)
@@ -110,9 +113,9 @@ class BackupStatus:
     offsite: OffsiteSettings | None
     drive_present: bool
     last_backup: Backup | None
-    last_attempt: Attempt | None
+    last_failure: FailedAttempt | None  # only when it came after the last backup
     next_due_on: date | None
-    warnings: tuple[Warning, ...]
+    warnings: tuple[BackupWarning, ...]
 
 
 # --- Recovery Key ---------------------------------------------------------------------
@@ -157,7 +160,7 @@ def get_settings(db: Database) -> BackupSettings | None:
 
 
 def set_settings(
-    db: Database, folder: Path, interval: Interval, department: str, now: datetime
+    db: Database, folder: Path, interval: BackupInterval, department: str, now: datetime
 ) -> None:
     """Raise FolderMissing unless `folder` is a folder that exists now, on a drive plugged in."""
     if not folder.is_absolute() or not folder.is_dir():
@@ -201,57 +204,77 @@ def _local_date(at: datetime) -> date:
     return at.astimezone().date()
 
 
-def _last_backup(conn: sqlite3.Connection) -> Backup | None:
-    row = conn.execute(
-        "SELECT attempted_at, file_name FROM backups WHERE file_name IS NOT NULL"
-        " ORDER BY attempted_at DESC, id DESC LIMIT 1"
-    ).fetchone()
-    return Backup(datetime.fromisoformat(row["attempted_at"]), row["file_name"]) if row else None
-
-
-def _last_attempt(conn: sqlite3.Connection) -> Attempt | None:
-    row = conn.execute(
-        "SELECT id, attempted_at, file_name, problem, offsite FROM backups"
-        " ORDER BY attempted_at DESC, id DESC LIMIT 1"
-    ).fetchone()
+def _last_backup(db: Database) -> Backup | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT attempted_at, file_name, offsite FROM backups WHERE file_name IS NOT NULL"
+            " ORDER BY id DESC LIMIT 1"
+        ).fetchone()
     if row is None:
         return None
-    at = datetime.fromisoformat(row["attempted_at"])
-    return Attempt(at, row["file_name"], row["problem"], row["offsite"])
+    return Backup(datetime.fromisoformat(row["attempted_at"]), row["file_name"], row["offsite"])
+
+
+def _last_failure(db: Database) -> FailedAttempt | None:
+    """The newest attempt, if it failed."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT attempted_at, problem FROM backups ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    if row is None or row["problem"] is None:
+        return None
+    return FailedAttempt(datetime.fromisoformat(row["attempted_at"]), row["problem"])
 
 
 def _next_due_on(settings: BackupSettings, last: Backup | None, now: datetime) -> date:
-    if last is None:
-        return _local_date(now)
+    today = _local_date(now)
+    if last is None or _local_date(last.made_at) > today:
+        # Never backed up, or the clock was set back (a flat CMOS battery): due at once.
+        return today
     return _local_date(last.made_at) + timedelta(days=INTERVAL_DAYS[settings.interval])
 
 
 def status(db: Database, now: datetime) -> BackupStatus:
     settings = get_settings(db)
     offsite = get_offsite(db)
-    with db.connect() as conn:
-        last = _last_backup(conn)
-        attempt = _last_attempt(conn)
+    last = _last_backup(db)
+    failure = _last_failure(db)
     if settings is None:
-        return BackupStatus(None, offsite, False, last, attempt, None, ("not_set_up",))
+        return BackupStatus(None, offsite, False, last, failure, None, ("not_set_up",))
     present = settings.folder.is_dir()
     due = _next_due_on(settings, last, now)
-    warnings: list[Warning] = []
+    warnings: list[BackupWarning] = []
     if not present:
         warnings.append("drive_missing")
     if last is None:
         warnings.append("never_backed_up")
     elif _local_date(now) > due:
         warnings.append("overdue")
-    if offsite is not None and attempt is not None and attempt.offsite == "failed":
+    if offsite is not None and last is not None and last.offsite == "failed":
         warnings.append("offsite_failed")
-    return BackupStatus(settings, offsite, present, last, attempt, due, tuple(warnings))
+    return BackupStatus(settings, offsite, present, last, failure, due, tuple(warnings))
+
+
+def due(db: Database, now: datetime) -> bool:
+    settings = get_settings(db)
+    if settings is None or machine.get_role(db) != machine.CENTRAL_PC:
+        return False
+    return _local_date(now) >= _next_due_on(settings, _last_backup(db), now)
 
 
 # --- Backing up -----------------------------------------------------------------------
 
 
-def _record_failure(db: Database, problem: str, now: datetime) -> None:
+@dataclass(frozen=True)
+class _Made:
+    """A backup just written to the Backup Drive, with its row and encrypted bytes."""
+
+    id: int
+    backup: Backup
+    content: bytes
+
+
+def _record_failure(db: Database, problem: BackupProblem, now: datetime) -> None:
     """Note a failed attempt. A run of the same failure, as when the drive stays unplugged
     for days while the timer keeps checking, is kept as one row with its latest time."""
     with db.connect() as conn:
@@ -277,16 +300,15 @@ def _write(folder: Path, name: str, content: bytes, durable: bool) -> None:
     os.replace(part, folder / name)
 
 
-def _prune(folder: Path) -> None:
-    made = sorted(folder.glob(f"{FILE_PREFIX}*{SUFFIX}"), key=lambda p: p.name)
-    for old in made[:-KEEP_BACKUPS]:
+def _prune(folder: Path, keep: str) -> None:
+    """Delete all but the newest backups by name, never `keep`, the one just written: under a
+    clock set back, its name sorts before the others."""
+    made = sorted(p for p in folder.glob(f"{FILE_PREFIX}*{SUFFIX}") if p.name != keep)
+    for old in made[: max(len(made) - (KEEP_BACKUPS - 1), 0)]:
         old.unlink(missing_ok=True)
 
 
-def back_up(db: Database, now: datetime, offsite_factory: OffsiteFactory) -> Backup:
-    """Write a backup to the Backup Drive now, then the Off-site Copy if one is set up.
-    Raise NotSetUp, DriveMissing or WriteFailed. An Off-site Copy that fails is noted in the
-    status and never fails the backup."""
+def _back_up_to_drive(db: Database, now: datetime) -> _Made:
     settings = get_settings(db)
     if settings is None:
         raise NotSetUp
@@ -294,44 +316,45 @@ def back_up(db: Database, now: datetime, offsite_factory: OffsiteFactory) -> Bac
         _record_failure(db, "drive_missing", now)
         raise DriveMissing
     key = recovery_key(db)  # made first, so that even the first backup holds its own key
-    content = _encrypt(db.snapshot(), key)
+    content = _encrypt(db.dump(), key)
     name = f"{FILE_PREFIX}{now.astimezone():%Y-%m-%d-%H%M%S}{SUFFIX}"
     try:
         _write(settings.folder, name, content, db.durable)
-        _prune(settings.folder)
+        _prune(settings.folder, keep=name)
     except OSError:
         _record_failure(db, "write_failed", now)
         raise WriteFailed from None
-
-    offsite_result: str | None = None
-    offsite = get_offsite(db)
-    if offsite is not None:
-        try:
-            offsite_factory(offsite).upload(OFFSITE_NAME, content)
-            offsite_result = "copied"
-        except OffsiteUnreachable:
-            offsite_result = "failed"
     with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO backups (attempted_at, file_name, offsite) VALUES (?, ?, ?)",
-            (now.isoformat(), name, offsite_result),
+        cursor = conn.execute(
+            "INSERT INTO backups (attempted_at, file_name) VALUES (?, ?)", (now.isoformat(), name)
         )
-    return Backup(now, name)
+    assert cursor.lastrowid is not None  # noqa: S101 - an INSERT always has a row id
+    return _Made(cursor.lastrowid, Backup(now, name, None), content)
 
 
-def due(db: Database, now: datetime) -> bool:
-    settings = get_settings(db)
-    if settings is None or machine.get_role(db) != machine.CENTRAL_PC:
-        return False
+def _copy_offsite(db: Database, made: _Made, offsite_factory: OffsiteFactory) -> None:
+    """Upload a backup already on the drive, if an Off-site Copy is set up. Nothing here can
+    cost the USB backup: any error is noted as a failed copy."""
+    offsite = get_offsite(db)
+    if offsite is None:
+        return
+    result: OffsiteResult = "copied"
+    try:
+        offsite_factory(offsite).upload(OFFSITE_NAME, made.content)
+    except OffsiteUnreachable:
+        result = "failed"
+    except Exception:  # an error nobody foresaw, such as a mistyped address
+        log.exception("The Off-site Copy failed")
+        result = "failed"
     with db.connect() as conn:
-        last = _last_backup(conn)
-    return _local_date(now) >= _next_due_on(settings, last, now)
+        conn.execute("UPDATE backups SET offsite = ? WHERE id = ?", (result, made.id))
 
 
 class BackupTimer:
-    """Makes a backup whenever one is due: at start-up and every `every_seconds` after.
-    Its lock keeps two backups, such as the timer's and an HOD's Back up now, from
-    running at once."""
+    """Makes a backup whenever one is due: at start-up and every `every_seconds` after. Its
+    lock keeps two backups, such as the timer's and an HOD's Back up now, from running at
+    once. With `offsite_in_background`, an HOD's request returns once the USB backup is
+    written, and the Off-site Copy uploads on its own thread; tests turn it off."""
 
     def __init__(
         self,
@@ -339,36 +362,54 @@ class BackupTimer:
         clock: Clock,
         offsite_factory: OffsiteFactory,
         every_seconds: float | None,
+        offsite_in_background: bool = True,
     ) -> None:
         self._db = db
         self._clock = clock
         self._offsite = offsite_factory
         self._every = every_seconds
+        self._offsite_in_background = offsite_in_background
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def back_up_now(self) -> Backup:
-        with self._lock:
-            return back_up(self._db, self._clock.now(), self._offsite)
+    def _then_copy_offsite(self, made: _Made, wait: bool) -> Backup:
+        if wait or not self._offsite_in_background:
+            _copy_offsite(self._db, made, self._offsite)
+        else:
+            threading.Thread(
+                target=_copy_offsite,
+                args=(self._db, made, self._offsite),
+                name="offsite-copy",
+                daemon=True,
+            ).start()
+        return made.backup
 
-    def check(self) -> Backup | None:
+    def back_up_now(self) -> Backup:
+        """Raise NotSetUp, DriveMissing or WriteFailed."""
+        with self._lock:
+            made = _back_up_to_drive(self._db, self._clock.now())
+        return self._then_copy_offsite(made, wait=False)
+
+    def check(self, wait: bool = False) -> Backup | None:
         """Make a backup if one is due; a backup that can't be made now waits for the next
-        check, with its reason in the status."""
+        check, with its reason in the status. `wait` uploads the Off-site Copy before
+        returning, as the timer's own thread does."""
         with self._lock:
             now = self._clock.now()
             if not due(self._db, now):
                 return None
             try:
-                return back_up(self._db, now, self._offsite)
+                made = _back_up_to_drive(self._db, now)
             except (DriveMissing, WriteFailed, NotSetUp):
                 return None
+        return self._then_copy_offsite(made, wait)
 
     def _run(self) -> None:
         assert self._every is not None  # noqa: S101 - start() runs this only with an interval
         while True:
             try:
-                self.check()
+                self.check(wait=True)
             except Exception:  # keep the timer alive; the status shows backups are late
                 log.exception("The backup check failed")
             if self._stop.wait(self._every):

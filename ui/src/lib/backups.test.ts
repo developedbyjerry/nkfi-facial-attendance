@@ -11,8 +11,12 @@ const SET_UP: BackupStatus = {
   settings: { folder: "E:\\NKFI backups", interval: "weekly" },
   offsite: null,
   drive_present: true,
-  last_backup: { made_at: local(4, 9, 0), file_name: "nkfi-backup-2027-01-04-090000.nkfibackup" },
-  last_attempt: null,
+  last_backup: {
+    made_at: local(4, 9, 0),
+    file_name: "nkfi-backup-2027-01-04-090000.nkfibackup",
+    offsite: null,
+  },
+  last_failure: null,
   next_due_on: "2027-01-11",
   warnings: [],
 };

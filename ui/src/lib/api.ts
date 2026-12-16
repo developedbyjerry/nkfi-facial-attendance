@@ -773,17 +773,19 @@ export type BackupStatus = {
   offsite: { url: string; bucket: string } | null;
   drive_present: boolean;
   last_backup: Backup | null;
-  last_attempt: {
-    attempted_at: string;
-    problem: "drive_missing" | "write_failed" | null;
-    offsite: "copied" | "failed" | null;
-  } | null;
+  /** The newest attempt, when it failed after the last backup was made. */
+  last_failure: { attempted_at: string; problem: "drive_missing" | "write_failed" } | null;
   /** The local date the next backup falls due; null until backups are set up. */
   next_due_on: string | null;
   warnings: BackupWarning[];
 };
 
-export type Backup = { made_at: string; file_name: string };
+/** A backup on the Backup Drive, and its Off-site Copy: null if none is set up or tried yet. */
+export type Backup = {
+  made_at: string;
+  file_name: string;
+  offsite: "copied" | "failed" | null;
+};
 
 export const getBackupStatus = () => api<BackupStatus>("GET", "/api/backup");
 

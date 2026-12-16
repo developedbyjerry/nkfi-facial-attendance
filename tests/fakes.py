@@ -42,6 +42,7 @@ class FakeOffsite:
         self.uploads: dict[str, bytes] = {}
         self.settings: list[OffsiteSettings] = []
         self.offline = False
+        self.broken = False
 
     def __call__(self, settings: OffsiteSettings) -> FakeOffsite:
         self.settings.append(settings)
@@ -50,4 +51,6 @@ class FakeOffsite:
     def upload(self, name: str, content: bytes) -> None:
         if self.offline:
             raise OffsiteUnreachable
+        if self.broken:
+            raise ValueError("nonnumeric port")
         self.uploads[name] = content

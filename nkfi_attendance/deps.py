@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from nkfi_attendance.access.service import Access
+from nkfi_attendance.backup.service import BackupTimer
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.devices import service as devices
@@ -50,6 +51,10 @@ def get_liveness_checks(request: Request) -> LivenessChecks:
 def get_sheet_fonts(request: Request) -> Path | None:
     """Where the PDF Attendance Sheets' font comes from: None for the built-in Helvetica."""
     return request.app.state.sheet_fonts
+
+
+def get_backup_timer(request: Request) -> BackupTimer:
+    return request.app.state.backup_timer
 
 
 def get_db(request: Request) -> Database:
