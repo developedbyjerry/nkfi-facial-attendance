@@ -188,6 +188,22 @@ def open_now(db: Db, pack: Pack):
     return session_json(session) if session else None
 
 
+@router.get("/class-sessions/closed")
+def closed(db: Db):
+    """The Class Sessions closed on this laptop, newest first, to save as Session Files."""
+    return [
+        {
+            "id": c.id,
+            "course": {"code": c.course_code, "title": c.course_title},
+            "opened_at": c.opened_at.isoformat(),
+            "closed_at": c.closed_at.isoformat(),
+            "present": c.present,
+            "expected": c.expected,
+        }
+        for c in reversed(service.closed_class_sessions(db))
+    ]
+
+
 @router.get("/class-sessions/{session_id}")
 def get_class_session(session_id: int, db: Db, pack: Pack):
     try:

@@ -243,6 +243,15 @@ def _pack_body(
     }
 
 
+def session_file_key(db: Database, department: str, device_id: int) -> tuple[CaptureDevice, bytes]:
+    """One of the Department's Capture Devices, and the key its Session Files are signed
+    with. Raise directory.NotFound for any other device."""
+    with db.connect() as conn:
+        row = _own_device(conn, department, device_id)
+    device = _device(row, directory.own_lecturer(db, department, row["lecturer_id"]))
+    return device, crypto.session_file_key(row["device_key"])
+
+
 def _own_device(conn: sqlite3.Connection, department: str, device_id: int) -> sqlite3.Row:
     row = conn.execute(
         "SELECT * FROM capture_devices WHERE id = ? AND department = ?", (device_id, department)
@@ -357,6 +366,19 @@ def this_device(db: Database) -> ThisDevice | None:
         row["department"],
         _summary(pack) if pack else None,
     )
+
+
+def signing_key(db: Database, store: KeyStore) -> tuple[int, bytes]:
+    """This laptop's Capture Device id and the key it signs Session Files with."""
+    with db.connect() as conn:
+        me = conn.execute("SELECT device_id, sealed_key FROM this_device").fetchone()
+    if me is None:
+        raise NoDeviceKey
+    try:
+        device_key = store.unprotect(me["sealed_key"])
+    except OSError:
+        raise KeyUnreadable from None
+    return me["device_id"], crypto.session_file_key(device_key)
 
 
 def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> PackSummary:

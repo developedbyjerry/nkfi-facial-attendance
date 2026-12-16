@@ -1,7 +1,7 @@
 """The cryptography behind Device Keys and Capture Packs (ADR-0003).
 
 - A Device Key is 32 random bytes. Each use gets its own subkey, derived with HKDF: this one
-  encrypts Capture Packs; #12 adds the one that signs Session Files.
+  encrypts Capture Packs, that one signs Session Files with HMAC-SHA256.
 - The Device Key File carries the key sealed with AES-GCM under a key derived by scrypt from
   a one-time Key Code, shown once on the Central PC and typed on the laptop.
 - A Capture Pack is AES-GCM ciphertext; its plain header (device, version, build time) is
@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
 
 from cryptography.exceptions import InvalidTag
@@ -63,6 +64,18 @@ def _subkey(device_key: bytes, purpose: bytes) -> bytes:
 
 def pack_key(device_key: bytes) -> bytes:
     return _subkey(device_key, b"nkfi capture pack")
+
+
+def session_file_key(device_key: bytes) -> bytes:
+    return _subkey(device_key, b"nkfi session file")
+
+
+def sign(key: bytes, content: bytes) -> str:
+    return hmac.new(key, content, hashlib.sha256).hexdigest()
+
+
+def signed_by(key: bytes, content: bytes, signature: str) -> bool:
+    return hmac.compare_digest(sign(key, content), signature)
 
 
 def seal(key: bytes, plaintext: bytes, header: bytes) -> tuple[bytes, bytes]:

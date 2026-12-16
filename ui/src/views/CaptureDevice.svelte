@@ -10,6 +10,7 @@
   import SelectField from "../components/SelectField.svelte";
   import TextField from "../components/TextField.svelte";
   import {
+    closedClassSessions,
     errorText,
     getThisDevice,
     installDeviceKey,
@@ -17,6 +18,7 @@
     offeredCourses,
     openClassSession,
     type ClassSession,
+    type ClosedClassSession,
     type OfferedCourse,
     type ThisDevice,
   } from "../lib/api";
@@ -24,6 +26,7 @@
   import { formatDateTime } from "../lib/dates";
   import { toBase64 } from "../lib/devices";
   import { say } from "../lib/notice.svelte";
+  import { handoverText, saveSessionFile } from "../lib/sessionFiles";
 
   let { onOpen }: { onOpen: (session: ClassSession) => void } = $props();
 
@@ -44,6 +47,9 @@
   let code = $state("");
   let packFile = $state<File | null>(null);
   let busy = $state(false);
+  let closed = $state<ClosedClassSession[]>([]);
+  /** The Session File saved last, and which Class Session it holds. */
+  let saved = $state<{ id: number; name: string } | null>(null);
 
   const refresh = () =>
     getThisDevice()
@@ -53,8 +59,20 @@
         // On its own: the laptop's details still show if its pack can't be opened.
         offered = d?.capture_pack ? await offeredCourses() : [];
         chosen = preselected(offered);
+        closed = d ? await closedClassSessions() : [];
       })
       .catch((error: unknown) => say(errorText(error), "error"));
+
+  async function save(session: ClosedClassSession): Promise<void> {
+    busy = true;
+    try {
+      saved = { id: session.id, name: await saveSessionFile(session.id) };
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
 
   async function open(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -177,6 +195,38 @@
     </form>
   {/if}
 
+  {#if closed.length > 0}
+    <h2 class="closed-heading">Closed Class Sessions</h2>
+    <p class="hint">
+      Save each one as a Session File and hand it to the HOD. It counts once it's imported on the
+      Central PC.
+    </p>
+    <ul class="register">
+      {#each closed as session (session.id)}
+        {@const when = `${session.course.code}, ${formatDateTime(session.opened_at)}`}
+        <li class="row">
+          <span class="line-name">
+            {session.course.code}
+            {session.course.title}<span class="line-detail">
+              {formatDateTime(session.opened_at)}, {session.present} of {session.expected} Present
+            </span>
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={`Save the Session File of ${when}`}
+            onclick={() => save(session)}
+          >
+            Save Session File
+          </button>
+        </li>
+        {#if saved?.id === session.id}
+          <li class="saved"><p class="hint" role="status">{handoverText(saved.name)}</p></li>
+        {/if}
+      {/each}
+    </ul>
+  {/if}
+
   <h2 class="pack-heading">Capture Pack</h2>
   {#if pack}
     <p class="hint">
@@ -221,7 +271,13 @@
     margin-top: 0.5rem;
   }
 
-  .pack-heading {
+  .pack-heading,
+  .closed-heading {
     margin-top: 2.5rem;
+  }
+
+  .saved .hint {
+    margin: 0;
+    padding: 0.5rem 0;
   }
 </style>

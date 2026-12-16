@@ -102,6 +102,7 @@ describe("CaptureDevice", () => {
     const fetchMock = centralPcAnswers(
       [200, { ...OKAFORS_LAPTOP, capture_pack: PACK }],
       [200, [offeredCourse(com111)]],
+      [200, []], // no closed Class Sessions yet
       [201, session],
     );
     const onOpen = vi.fn();
@@ -114,7 +115,7 @@ describe("CaptureDevice", () => {
     await fireEvent.submit(screen.getByRole("button", { name: "Open Class Session" }));
 
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(session));
-    const [path, init] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    const [path, init] = fetchMock.mock.calls[3] as unknown as [string, RequestInit];
     expect(path).toBe("/api/class-sessions");
     expect(JSON.parse(init.body as string)).toEqual({ semester_id: 3, course_id: 7, pin: "5170" });
   });
@@ -185,3 +186,33 @@ function offeredCourse(
     timetabled_now,
   };
 }
+
+describe("CaptureDevice's closed Class Sessions", () => {
+  it("lists them and saves one as a Session File", async () => {
+    const closed = {
+      id: 4,
+      course: { code: "COM 111", title: "Intro to Computing" },
+      opened_at: "2027-01-11T08:00:00+00:00",
+      closed_at: "2027-01-11T09:30:00+00:00",
+      present: 2,
+      expected: 3,
+    };
+    const fetchMock = centralPcAnswers([200, OKAFORS_LAPTOP], [200, [closed]], [200, {}]);
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:session", revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(CaptureDevice, { onOpen: vi.fn() });
+
+    const save = await screen.findByRole("button", {
+      name: "Save the Session File of COM 111, 11 Jan 2027, 09:00",
+    });
+    expect(save.closest("li")?.textContent).toMatch(/2 of 3 Present/);
+    await fireEvent.click(save);
+
+    expect(await screen.findByText(/to a USB stick, or send it by WhatsApp Desktop/)).toBeTruthy();
+    expect((fetchMock.mock.calls as unknown as [string][])[2][0]).toBe(
+      "/api/class-sessions/4/session-file",
+    );
+    expect(click).toHaveBeenCalledOnce();
+    click.mockRestore();
+  });
+});

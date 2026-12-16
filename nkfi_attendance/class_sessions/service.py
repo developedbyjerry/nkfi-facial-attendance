@@ -16,6 +16,7 @@ Every mark is written as it happens, so an open Class Session survives a restart
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -111,6 +112,8 @@ class ClassSession:
     outside_timetable: bool = False
     # An uncertain match waiting for the Lecturer: the Students it might be, closest first.
     uncertain_match: tuple[ExpectedStudent, ...] = ()
+    # Its identity everywhere, on the laptop and on the Central PC once imported.
+    uid: str = ""
 
     def student(self, student_id: int) -> ExpectedStudent | None:
         return next((s for s in self.students if s.id == student_id), None)
@@ -209,8 +212,8 @@ def open_class_session(
             raise AlreadyOpen(open_now["course_code"])
         session_id: int = conn.execute(
             "INSERT INTO class_sessions (semester_id, semester_name, course_id, course_code,"
-            " course_title, lecturer_id, lecturer_name, opened_at, outside_timetable)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            " course_title, lecturer_id, lecturer_name, opened_at, outside_timetable, uid)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 run.semester_id,
                 run.semester_name,
@@ -221,6 +224,7 @@ def open_class_session(
                 pack.lecturer.name,
                 now.isoformat(),
                 bool(run.lecture_slots) and not timetabled_now(run, now),
+                secrets.token_hex(16),
             ),
         ).fetchone()["id"]
         conn.executemany(
@@ -270,6 +274,7 @@ def get_class_session(db: Database, pack: PackContents, session_id: int) -> Clas
         students,
         bool(row["outside_timetable"]),
         tuple(s for i in uncertain for s in students if s.id == i),
+        row["uid"],
     )
 
 
@@ -438,6 +443,73 @@ def close(db: Database, pack: PackContents, session_id: int, now: datetime) -> C
         )
         _clear_uncertain(conn, session_id)
     return get_class_session(db, pack, session_id)
+
+
+ClockReading = Literal["opened", "marked", "closed"]
+
+
+def clock_readings(db: Database, session_id: int) -> list[tuple[ClockReading, datetime]]:
+    """The times this laptop's clock gave a Class Session, in the order it gave them: its
+    opening, each Present mark, its closing. Absent marks are made by closing."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT opened_at, closed_at FROM class_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound
+        marks = conn.execute(
+            "SELECT marked_at FROM attendance_marks WHERE class_session_id = ?"
+            " AND status = 'present' ORDER BY rowid",
+            (session_id,),
+        ).fetchall()
+    readings: list[tuple[ClockReading, datetime]] = [
+        ("opened", datetime.fromisoformat(row["opened_at"]))
+    ]
+    for mark in marks:
+        readings.append(("marked", datetime.fromisoformat(mark["marked_at"])))
+    if row["closed_at"]:
+        readings.append(("closed", datetime.fromisoformat(row["closed_at"])))
+    return readings
+
+
+@dataclass(frozen=True)
+class ClosedClassSession:
+    """A closed Class Session on this laptop, in brief."""
+
+    id: int
+    uid: str
+    course_code: str
+    course_title: str
+    opened_at: datetime
+    closed_at: datetime
+    present: int
+    expected: int
+
+
+def closed_class_sessions(db: Database) -> list[ClosedClassSession]:
+    """Every Class Session closed on this laptop, in the order they were opened."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT s.*,"
+            " (SELECT count(*) FROM expected_students e WHERE e.class_session_id = s.id)"
+            " AS expected,"
+            " (SELECT count(*) FROM attendance_marks m WHERE m.class_session_id = s.id"
+            "  AND m.status = 'present') AS present"
+            " FROM class_sessions s WHERE closed_at IS NOT NULL ORDER BY id"
+        ).fetchall()
+    return [
+        ClosedClassSession(
+            r["id"],
+            r["uid"],
+            r["course_code"],
+            r["course_title"],
+            datetime.fromisoformat(r["opened_at"]),
+            datetime.fromisoformat(r["closed_at"]),
+            r["present"],
+            r["expected"],
+        )
+        for r in rows
+    ]
 
 
 def _open_row(conn: sqlite3.Connection) -> sqlite3.Row | None:
