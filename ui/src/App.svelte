@@ -22,6 +22,8 @@
     type Student,
   } from "./lib/api";
   import { say } from "./lib/notice.svelte";
+  import Attendance from "./views/Attendance.svelte";
+  import AttendanceSummary from "./views/AttendanceSummary.svelte";
   import CaptureDevice from "./views/CaptureDevice.svelte";
   import CaptureDevices from "./views/CaptureDevices.svelte";
   import ClassSessionView from "./views/ClassSession.svelte";
@@ -55,6 +57,7 @@
     | { name: "semester"; department: DepartmentRef; semester: Semester }
     | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course }
     | { name: "timetable"; department: DepartmentRef; semester: Semester }
+    | { name: "attendance-summary"; department: DepartmentRef; semester: Semester }
     | {
         name: "face-enrollment";
         department: DepartmentRef;
@@ -162,6 +165,16 @@
       <CaptureDevices onBack={home} />
     {:else if screen.name === "session-files"}
       <SessionFiles onBack={home} />
+    {:else if screen.name === "attendance"}
+      <Attendance
+        onOpen={(semester) => go({ name: "attendance-summary", department, semester })}
+        onBack={home}
+      />
+    {:else if screen.name === "attendance-summary"}
+      <AttendanceSummary
+        semester={screen.semester}
+        onBack={() => go({ name: "attendance", department })}
+      />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}

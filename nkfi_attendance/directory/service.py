@@ -111,20 +111,32 @@ def create_semester(
     return Semester(_new_id(cur), name, starts_on, ends_on)
 
 
+def get_semester(db: Database, department: str, semester_id: int) -> Semester:
+    """One of the Department's Semesters. Raise NotFound for any other."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM semesters WHERE id = ? AND department = ?", (semester_id, department)
+        ).fetchone()
+    if row is None:
+        raise NotFound
+    return _semester(row)
+
+
+def _semester(row: sqlite3.Row) -> Semester:
+    return Semester(
+        row["id"],
+        row["name"],
+        date.fromisoformat(row["starts_on"]),
+        date.fromisoformat(row["ends_on"]),
+    )
+
+
 def list_semesters(db: Database, department: str) -> list[Semester]:
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT * FROM semesters WHERE department = ? ORDER BY starts_on DESC", (department,)
         ).fetchall()
-    return [
-        Semester(
-            r["id"],
-            r["name"],
-            date.fromisoformat(r["starts_on"]),
-            date.fromisoformat(r["ends_on"]),
-        )
-        for r in rows
-    ]
+    return [_semester(r) for r in rows]
 
 
 # --- Courses ---------------------------------------------------------------------
@@ -583,6 +595,61 @@ def list_course_registrations(
     return [
         CourseRegistration(_student(r), datetime.fromisoformat(r["registered_at"])) for r in rows
     ]
+
+
+@dataclass(frozen=True)
+class RegisteredElsewhere:
+    """A Course another Department runs in one of its Semesters, with the registrations of
+    this Department's own Students on it: all this Department sees of it (ADR-0004)."""
+
+    semester: Semester
+    course: Course
+    registrations: tuple[CourseRegistration, ...]
+
+
+def registered_elsewhere(
+    db: Database, department: str, semester_id: int
+) -> list[RegisteredElsewhere]:
+    """Other Departments' Courses, run in Semesters overlapping this Department's one, on
+    which its own Students are registered."""
+    with db.connect() as conn:
+        check_semester(conn, department, semester_id)
+        rows = conn.execute(
+            """
+            SELECT r.course_id, r.registered_at, s.*, sem.id AS semester_id,
+                   sem.name AS semester_name, sem.starts_on, sem.ends_on
+              FROM course_registrations r
+              JOIN students s ON s.id = r.student_id
+              JOIN semesters sem ON sem.id = r.semester_id
+              JOIN semesters this ON this.id = ?
+             WHERE s.department = ? AND sem.department <> this.department
+               AND sem.starts_on <= this.ends_on AND this.starts_on <= sem.ends_on
+             ORDER BY s.matric_number
+            """,
+            (semester_id, department),
+        ).fetchall()
+        runs = course_runs(conn, {(r["semester_id"], r["course_id"]) for r in rows})
+    semesters = {
+        r["semester_id"]: Semester(
+            r["semester_id"],
+            r["semester_name"],
+            date.fromisoformat(r["starts_on"]),
+            date.fromisoformat(r["ends_on"]),
+        )
+        for r in rows
+    }
+    found: dict[tuple[int, int], list[CourseRegistration]] = {}
+    for r in rows:
+        found.setdefault((r["semester_id"], r["course_id"]), []).append(
+            CourseRegistration(_student(r), datetime.fromisoformat(r["registered_at"]))
+        )
+    return sorted(
+        (
+            RegisteredElsewhere(semesters[s], runs[(s, c)].course, tuple(registrations))
+            for (s, c), registrations in found.items()
+        ),
+        key=lambda e: (e.course.code, e.semester.starts_on),
+    )
 
 
 def prefill_course_registrations(

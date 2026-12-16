@@ -402,6 +402,11 @@ def _timing_flags(
     return tuple(flags)
 
 
+def _timing_flags_of(row: sqlite3.Row) -> tuple[TimingFlag, ...]:
+    """Each Timing Flag is a column of its own."""
+    return tuple(flag for flag in get_args(TimingFlag) if row[flag])
+
+
 def get_imported(db: Database, department: str, session_id: int) -> ImportedClassSession:
     with db.connect() as conn:
         row = conn.execute(
@@ -440,8 +445,7 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
             (r["reading"], datetime.fromisoformat(r["at"]))
             for r in json.loads(row["clock_readings"])
         ),
-        # Each Timing Flag is a column of its own.
-        tuple(flag for flag in get_args(TimingFlag) if row[flag]),
+        _timing_flags_of(row),
         tuple(sorted(imported_marks, key=lambda m: (m.student.matric_number, m.student.id))),
     )
 
@@ -496,3 +500,54 @@ def handovers(db: Database, department: str) -> list[Handover]:
 
 def _canonical(fields: dict[str, Any]) -> bytes:
     return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+
+
+@dataclass(frozen=True)
+class HeldMark:
+    student_id: int
+    status: Status
+    method: Method | None
+    manual_reason: str | None
+
+
+@dataclass(frozen=True)
+class HeldClassSession:
+    """An imported Class Session as attendance counts it: when it was held, its Timing
+    Flags and its Attendance Marks, without the names a report doesn't need."""
+
+    id: int
+    course_id: int
+    opened_at: datetime
+    timing_flags: tuple[TimingFlag, ...]
+    marks: tuple[HeldMark, ...]
+
+
+def held_class_sessions(db: Database, department: str, semester_id: int) -> list[HeldClassSession]:
+    """Every Class Session of the Department's Semester imported so far, oldest first."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM central_class_sessions WHERE department = ? AND semester_id = ?"
+            " ORDER BY opened_at",
+            (department, semester_id),
+        ).fetchall()
+        marks = conn.execute(
+            "SELECT m.* FROM central_attendance_marks m"
+            " JOIN central_class_sessions c ON c.id = m.class_session_id"
+            " WHERE c.department = ? AND c.semester_id = ?",
+            (department, semester_id),
+        ).fetchall()
+    by_session: dict[int, list[HeldMark]] = {}
+    for m in marks:
+        by_session.setdefault(m["class_session_id"], []).append(
+            HeldMark(m["student_id"], m["status"], m["method"], m["manual_reason"])
+        )
+    return [
+        HeldClassSession(
+            r["id"],
+            r["course_id"],
+            datetime.fromisoformat(r["opened_at"]),
+            _timing_flags_of(r),
+            tuple(by_session.get(r["id"], ())),
+        )
+        for r in rows
+    ]

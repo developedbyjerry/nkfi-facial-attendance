@@ -56,7 +56,7 @@ nkfi-facial-attendance/
 │   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules
 │   ├── session_files/             # #12 Session File: saved and signed on a laptop, imported on the Central PC
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
-│   ├── reports/                   # (later, #13, #15) Attendance Rate, Exam Eligibility, Excel/PDF, Verification Codes
+│   ├── reports/                   # #13 Attendance Rate, Exam Eligibility; (later, #15) Excel/PDF, Verification Codes
 │   ├── backup/                    # (later, #17) daily USB backup and restore
 │   └── static/app/                # the built UI (git-ignored; `npm run build` writes it)
 │
@@ -73,7 +73,7 @@ nkfi-facial-attendance/
 │       │   └── base.css           # global elements and shared patterns (page, register, buttons)
 │       ├── lib/
 │       │   ├── api.ts             # the only module that calls fetch; one typed function per endpoint
-│       │   ├── courses.ts · dates.ts · classSessions.ts  # small pure helpers, each with its .test.ts
+│       │   ├── courses.ts · dates.ts · classSessions.ts · reports.ts  # small pure helpers, each with its .test.ts
 │       │   └── notice.svelte.ts   # the shared status line
 │       ├── components/            # reusable pieces: Masthead, Notice, PinField, …
 │       └── views/                 # one component per screen: Setup, Departments, PinEntry, Home, ChangePin, …
@@ -117,7 +117,7 @@ Dependency rules:
 | #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
 | #12 ✅ | Session File handover | `session_files/`, `class_sessions/` (each Class Session's identity), `devices/crypto.py` (the signing key), `views/SessionFiles.svelte` |
-| #13 | Attendance Rate, Exam Eligibility | `reports/` |
+| #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `directory/` (a Department's Students on other Departments' Courses, ADR-0004), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
 | #14 | Corrections, Void and Paper Class Sessions | `corrections/` |
 | #15 | Excel/PDF exports, Verification Codes | `reports/` |
 | #16 | Promotion, Student departure | `directory/` |
