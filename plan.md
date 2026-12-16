@@ -17,10 +17,13 @@ nkfi-facial-attendance/
 ├── LICENSE
 ├── pyproject.toml                 # Python deps + Ruff, Pyright, pytest config
 ├── start_app.bat                  # double-click launcher (developer venv or release Python)
+├── requirements.lock              # #18 exact dependency versions and hashes the release installs (pip-tools)
 ├── skills-lock.json               # agent skills pinned for this repo
 ├── .gitattributes · .gitignore
 ├── .github/workflows/ci.yml       # python job (Windows) + ui job; both must pass
+├── .github/workflows/release.yml  # a v* tag builds the Windows zip and attaches it to a GitHub release
 ├── assets/brand/                  # original crest and flag images, not served
+├── assets/licences/               # #18 the YuNet (MIT) and SFace (Apache-2.0) licences the release carries
 ├── docs/
 │   ├── adr/                       # architecture decision records
 │   └── agents/                    # issue tracker, triage labels, domain docs
@@ -28,7 +31,7 @@ nkfi-facial-attendance/
 ├── scripts/                       # developer scripts; the app never downloads anything
 │   ├── fetch_models.py            # download YuNet + SFace ONNX into face/models/, check sha256
 │   ├── measure_face_model.py      # #4 timing and accuracy report from test_images/, for the issue
-│   └── build_release.py           # (later, #18) self-contained Windows zip
+│   └── build_release.py           # #18 self-contained Windows zip: embedded Python, locked wheels, screens, models
 │
 ├── nkfi_attendance/               # the Python app (FastAPI on 127.0.0.1)
 │   ├── __main__.py                # launcher: --data-dir, --port, opens the browser
@@ -82,8 +85,10 @@ nkfi-facial-attendance/
 │   ├── conftest.py                # client fixtures: fake clock, fake Face Engine, cheap test settings; logged-in HODs
 │   ├── fakes.py                   # FakeClock, FakeFaceEngine
 │   ├── api/test_<module>.py       # one file per module, driven through the HTTP API
+│   ├── scripts/                   # developer scripts: test_build_release.py
 │   └── real_model/                # @pytest.mark.real_model: the real Face Engine on test_images/
 ├── test_images/                   # git-ignored real photos for real-model tests; never committed
+├── build/ · dist/                 # git-ignored: the release build's downloads and laid-out folder; the zip
 └── data/                          # git-ignored attendance database of a developer run
 ```
 
@@ -122,12 +127,11 @@ Dependency rules:
 | #15 ✅ | Excel/PDF Attendance Sheets, Verification Codes | `reports/` (`sheets.py` what a sheet says, exporting and checking it; `excel.py` and `pdf.py` lay it out; codes and their SQL in `service.py`), `machine/` (the Central PC's secret), `components/SheetDownloads.svelte`, `views/VerificationCodes.svelte` |
 | #16 ✅ | Promotion, Student departure | `directory/` (Promotion; Departure, which asks `enrollment/` to delete the face data), `devices/` (via `directory.courses_taught_by`: left out of Capture Packs), `reports/` (no Class Sessions after a Departure count), `views/Students.svelte` |
 | #17 ✅ | USB backup at the Backup Interval, restore, Off-site Copy | `backup/` (`service.py` and the Backup Timer, `offsite.py` Supabase Storage), `db/database.py` (dump and replace), `machine/` (the Recovery Key's secret; restore on a fresh machine), `views/Backups.svelte`, `views/Home.svelte` (the warning), `views/Setup.svelte` (restore) |
-| #18 | Self-contained Windows release | `scripts/build_release.py` |
+| #18 ✅ | Self-contained Windows release | `scripts/build_release.py`, `requirements.lock`, `.github/workflows/release.yml`, `tests/scripts/` |
 | #28 ✅ | Semester Timetable and missed lectures | `timetable/` (Lecture Slots, the lectures due), `directory/` (Courses taught to other Departments), `devices/` (the pack carries Lecture Slots), `class_sessions/` (outside the Timetable), `session_files/` (the mark after import), `reports/` (missed lectures), `views/Timetable.svelte`, `views/ClassSessions.svelte` |
 
 Each ticket also adds its screens to `ui/src/views/`, its endpoints to `ui/src/lib/api.ts`, and its tests to `tests/api/test_<module>.py`.
 
 ## Planned, not built yet
 
-- **Locked dependencies (#18).** The release pins exact Python versions with `pip-tools` (`requirements.lock`), and `ui/package-lock.json` already pins the UI. The release zip bundles the built UI, so the Central PC never needs Node.
 - **Timing on a Core i3 (#4).** The `real_model` tests from #7 check recognition on local photos in `test_images/<person>/` and are never run in CI. #4's `scripts/measure_face_model.py` times a frame, a head turn and a 50-Student match on the target laptop, measures same-person and different-person similarity (dim light marked by "dim" in a file name), runs filmed head turns in `<person>/turn/` through the Liveness Check, and prints a report for the issue that names nobody.

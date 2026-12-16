@@ -4,7 +4,7 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 
 ## Ground rules
 
-- **Offline at runtime.** Everything the app uses ships inside it: no CDN, web fonts, telemetry or update checks. Fonts are Windows system fonts. Downloads happen only in developer scripts (`scripts/fetch_models.py`).
+- **Offline at runtime.** Everything the app uses ships inside it: no CDN, web fonts, telemetry or update checks. Fonts are Windows system fonts. Downloads happen only in developer scripts (`scripts/fetch_models.py`, `scripts/build_release.py`).
 - **Localhost only.** The server binds to `127.0.0.1`. Data leaves a machine only as a file the user carries (Session File, Capture Pack, export, backup). The one exception is the opt-in Off-site Copy, the already-encrypted backup uploaded to Supabase (ADR-0008).
 - **The Central PC is the master record** (ADR-0001). A Capture Device's data becomes official only when its Session File is imported.
 - **Every face-model call goes through `FaceEngine`** (ADR-0002), and every stored vector records its `model_version`.
@@ -29,7 +29,7 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 ## Tests
 
 - Write the test first, watch it go red, then make it green.
-- Python tests drive the HTTP API through `TestClient` with the `client`/`central_pc` fixtures. Swap in fakes (`FakeClock`, `FakeFaceEngine`) rather than mocks. One file per module, `tests/api/test_<module>.py`.
+- Python tests drive the HTTP API through `TestClient` with the `client`/`central_pc` fixtures. Swap in fakes (`FakeClock`, `FakeFaceEngine`) rather than mocks. One file per module, `tests/api/test_<module>.py`. Developer scripts are tested in `tests/scripts/`, calling their functions with small stand-ins for downloads, pip and Node.
 - A test name states the behaviour in domain words: `test_repeated_wrong_pins_lock_the_department_for_a_while`.
 - Every acceptance criterion in the ticket has a test.
 - The suite stays tight, a fraction of a second per test. The fixtures use a cheap scrypt cost and skip disk syncs, and one test covers the production settings. New slow dependencies get the same treatment.
