@@ -40,7 +40,8 @@ This writes `dist\nkfi-attendance-<version>-windows.zip`. The script:
 2. Fetches the face models (`scripts/fetch_models.py`) and the Windows embeddable Python 3.11.9 from python.org. Each is checked against the sha256 pinned in the scripts and kept in `build\downloads`.
 3. Installs the dependencies from `requirements.lock`: Windows wheels only, each checked against its hash.
 4. Copies `msvcp140.dll` and `msvcp140_1.dll` from this PC's `System32` next to `python.exe`. ONNX Runtime needs them, and a clean Windows PC may not have them. The build stops if they're missing: install the Microsoft Visual C++ Redistributable (x64) and build again.
-5. Starts the finished release once with a bare environment, checks that it loads the face models and serves its first page, then zips it.
+5. Adds the face models' licences from `assets/licences` to the release's `licences` folder.
+6. Starts the finished release once with a bare environment, checks that it loads the face models with the Visual C++ DLLs from beside `python.exe` and serves its first page, then zips it.
 
 After a dependency changes in `pyproject.toml`, regenerate the lock:
 

@@ -60,9 +60,10 @@ EMBEDDED_PYTHON = PinnedDownload(
     "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b",
 )
 
-# ONNX Runtime links against the Visual C++ runtime. The embedded Python brings only
-# vcruntime140, and a clean Windows PC may have none of it, so the release carries these
-# two beside python.exe (Microsoft allows them to be shipped with an app).
+# ONNX Runtime links against the Visual C++ runtime. The embedded Python brings
+# vcruntime140 and vcruntime140_1 but not these two, and a clean Windows PC may not have
+# them, so the release carries them beside python.exe (Microsoft allows them to be shipped
+# with an app).
 RUNTIME_DLL_NAMES = ("msvcp140.dll", "msvcp140_1.dll")
 
 
@@ -75,6 +76,7 @@ class ReleaseInputs:
     runtime_dlls: Sequence[Path]
     launcher: Path  # start_app.bat
     licence: Path
+    notices: Sequence[Path]  # the face models' licences, which travel with the models
 
 
 README = """\
@@ -87,7 +89,7 @@ app: closing it stops the app.
 Nothing needs installing, and the app needs no internet.
 
 Attendance is kept in the "data" folder next to start_app.bat. Never delete it. Back it up
-to the USB Backup Drive from the Backups screen.
+to the Backup Drive from the Backups screen.
 
 To move to a newer release: close the app, unzip the new release, copy the "data" folder
 into the new folder beside its start_app.bat, then start the new one.
@@ -115,7 +117,7 @@ def assemble(
     inputs: ReleaseInputs,
     release_dir: Path,
     install_packages: Callable[[Path], None],
-    version: str = "",
+    version: str,
 ) -> None:
     """Lay out the release in `release_dir`, which must not exist yet."""
     check(inputs)
@@ -142,6 +144,9 @@ def assemble(
 
     shutil.copy2(inputs.launcher, release_dir / "start_app.bat")
     shutil.copy2(inputs.licence, release_dir / "LICENSE.txt")
+    (release_dir / "licences").mkdir()
+    for notice in inputs.notices:
+        shutil.copy2(notice, release_dir / "licences" / notice.name)
     (release_dir / "README.txt").write_text(README.format(version=version))
 
 
@@ -220,19 +225,38 @@ def pip_install(site_packages: Path) -> None:
     )  # fmt: skip
 
 
+# Loads the face models, then checks each Visual C++ DLL came from beside python.exe. The
+# build PC has them in System32 too, so this is what shows a clean PC will find them.
+PROBE = f"""
+import ctypes, sys
+from pathlib import Path
+from nkfi_attendance.face.yunet_sface import YuNetSFace
+YuNetSFace()
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+kernel32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint]
+for name in {RUNTIME_DLL_NAMES!r}:
+    handle = kernel32.GetModuleHandleW(name)
+    path = ctypes.create_unicode_buffer(1024)
+    kernel32.GetModuleFileNameW(handle, path, 1024)
+    if not handle or Path(path.value).parent != Path(sys.executable).parent:
+        sys.exit(f"{{name}} was loaded from {{path.value or 'nowhere'}}, not from the release")
+"""
+
+
 def verify(release_dir: Path) -> None:
     """Start the release with a bare environment, as on a PC without Python, and check it
     loads the face models and serves its first page."""
     python = release_dir / "python" / "python.exe"
-    system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    system_root = _system_root()
     env = {
+        "PYTHONDONTWRITEBYTECODE": "1",  # the zip ships the release as laid out
         "SystemRoot": system_root,
         "PATH": rf"{system_root}\System32;{system_root}",
         "TEMP": tempfile.gettempdir(),
         "TMP": tempfile.gettempdir(),
     }
-    probe = "from nkfi_attendance.face.yunet_sface import YuNetSFace; YuNetSFace()"
-    subprocess.run([str(python), "-c", probe], cwd=release_dir, env=env, check=True)  # noqa: S603
+    subprocess.run([str(python), "-c", PROBE], cwd=release_dir, env=env, check=True)  # noqa: S603
 
     with tempfile.TemporaryDirectory() as data_dir:
         port = _free_port()
@@ -247,6 +271,10 @@ def verify(release_dir: Path) -> None:
         finally:
             server.terminate()
             server.wait(timeout=30)
+
+
+def _system_root() -> str:
+    return os.environ.get("SYSTEMROOT", r"C:\Windows")
 
 
 def _free_port() -> int:
@@ -283,7 +311,7 @@ def main() -> None:
 
     version = project_version()
     release_dir = BUILD_DIR / f"nkfi-attendance-{version}"
-    system32 = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
+    system32 = Path(_system_root()) / "System32"
     try:
         if not args.skip_ui:
             print("Building the screens")
@@ -300,6 +328,7 @@ def main() -> None:
             runtime_dlls=tuple(system32 / name for name in RUNTIME_DLL_NAMES),
             launcher=ROOT / "start_app.bat",
             licence=ROOT / "LICENSE",
+            notices=tuple(sorted((ROOT / "assets" / "licences").glob("*.txt"))),
         )
         print(f"Laying out {release_dir.relative_to(ROOT)}")
         shutil.rmtree(release_dir, ignore_errors=True)

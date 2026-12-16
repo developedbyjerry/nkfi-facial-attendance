@@ -60,4 +60,4 @@ def test_the_screens_load_nothing_from_the_internet():
     page = Path(nkfi_attendance.__file__).parent / "static" / "app" / "index.html"
     if not page.is_file():
         pytest.skip("the UI isn't built: run npm run build in ui")
-    assert not re.findall(r"""(?:src|href)=["']?(?:https?:)?//""", page.read_text())
+    assert not re.findall(r"""(?:src|href)=["']?(?:https?:)?//""", page.read_text(encoding="utf-8"))

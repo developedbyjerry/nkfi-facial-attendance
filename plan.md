@@ -23,6 +23,7 @@ nkfi-facial-attendance/
 ├── .github/workflows/ci.yml       # python job (Windows) + ui job; both must pass
 ├── .github/workflows/release.yml  # a v* tag builds the Windows zip and attaches it to a GitHub release
 ├── assets/brand/                  # original crest and flag images, not served
+├── assets/licences/               # #18 the YuNet (MIT) and SFace (Apache-2.0) licences the release carries
 ├── docs/
 │   ├── adr/                       # architecture decision records
 │   └── agents/                    # issue tracker, triage labels, domain docs
