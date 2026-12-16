@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { importedMessage, timingFlagText } from "./sessionFiles";
 
+/** An instant at a wall-clock time in this computer's time zone, as the screens show it. */
+const local = (day: number, hour: number, minute: number) =>
+  new Date(2027, 0, day, hour, minute).toISOString();
+
 const IMPORTED = {
   course: { code: "COM 111" },
-  opened_at: "2027-01-11T08:00:00+00:00",
+  opened_at: local(11, 9, 0),
   present: 2,
   expected: 3,
   timing_flags: [],

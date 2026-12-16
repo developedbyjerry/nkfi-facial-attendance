@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Handover, ImportedClassSession } from "../lib/api";
 import SessionFiles from "./SessionFiles.svelte";
 
+/** An instant at a wall-clock time in this computer's time zone, as the screens show it. */
+const local = (day: number, hour: number, minute: number) =>
+  new Date(2027, 0, day, hour, minute).toISOString();
+
 const OKAFOR = { id: 1, name: "Dr Chinedu Okafor" };
 const LAPTOP = { id: 2, name: "Dr Okafor's laptop" };
 
@@ -13,8 +17,8 @@ const IMPORTED: ImportedClassSession = {
   course: { id: 7, code: "COM 111", title: "Intro to Computing" },
   lecturer: OKAFOR,
   capture_device: LAPTOP,
-  opened_at: "2027-01-11T08:00:00+00:00",
-  closed_at: "2027-01-11T09:30:00+00:00",
+  opened_at: local(11, 9, 0),
+  closed_at: local(11, 10, 30),
   outside_timetable: false,
   imported_at: "2027-01-11T11:00:00+00:00",
   present: 1,
@@ -23,7 +27,7 @@ const IMPORTED: ImportedClassSession = {
     {
       student: { id: 1, matric_number: "ND/CS/24/001", name: "Ngozi Eze" },
       status: "present",
-      marked_at: "2027-01-11T08:05:00+00:00",
+      marked_at: local(11, 9, 5),
       method: "manual",
       reason: "Camera can't see her",
     },
@@ -50,12 +54,12 @@ const AWAITED: Handover[] = [
   {
     capture_device: LAPTOP,
     lecturer: OKAFOR,
-    last_imported_at: "2027-01-13T10:00:00+00:00",
+    last_imported_at: local(13, 11, 0),
     class_sessions: [
       {
         course: { code: "COM 112", title: "Programming" },
-        opened_at: "2027-01-12T08:00:00+00:00",
-        closed_at: "2027-01-12T09:30:00+00:00",
+        opened_at: local(12, 9, 0),
+        closed_at: local(12, 10, 30),
       },
     ],
   },

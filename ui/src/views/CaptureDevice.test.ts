@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CaptureDevice from "./CaptureDevice.svelte";
 
+/** An instant at a wall-clock time in this computer's time zone, as the screens show it. */
+const local = (day: number, hour: number, minute: number) =>
+  new Date(2027, 0, day, hour, minute).toISOString();
+
 const OKAFORS_LAPTOP = {
   device_name: "Dr Okafor's laptop",
   lecturer: { id: 1, name: "Dr Chinedu Okafor" },
@@ -192,8 +196,8 @@ describe("CaptureDevice's closed Class Sessions", () => {
     const closed = {
       id: 4,
       course: { code: "COM 111", title: "Intro to Computing" },
-      opened_at: "2027-01-11T08:00:00+00:00",
-      closed_at: "2027-01-11T09:30:00+00:00",
+      opened_at: local(11, 9, 0),
+      closed_at: local(11, 10, 30),
       present: 2,
       expected: 3,
     };
