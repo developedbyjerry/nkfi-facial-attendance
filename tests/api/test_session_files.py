@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from tests.api.conftest import OKAFORS_PIN
 from tests.api.test_class_sessions import opened, turn_and_scan
-from tests.api.test_devices import install_key, register_device
+from tests.api.test_devices import install_key, register_device, run_course
 from tests.conftest import hod_of, login
 
 
@@ -329,6 +329,125 @@ def test_a_class_session_dated_after_its_import_is_imported_but_flagged(
 
 
 # --- Not handed over yet -------------------------------------------------------------------
+
+
+# --- Paper Duplicates ---------------------------------------------------------------------
+
+
+def typed_in_alone(
+    central_pc: TestClient,
+    hod: dict[str, str],
+    lecture: dict[str, int],
+    opened_at: str = "2027-01-11T08:00:00+01:00",
+    closed_at: str = "2027-01-11T10:00:00+01:00",
+    course: str = "com111",
+) -> dict:
+    """The paper sheet of a lecture typed in alone, as if the laptop's marks were lost."""
+    r = central_pc.post(
+        f"/api/semesters/{lecture['semester']}/paper-class-sessions",
+        json={
+            "course_id": lecture[course],
+            "opened_at": opened_at,
+            "closed_at": closed_at,
+            "present_student_ids": [lecture["ngozi"]],
+            "reason": "The laptop wouldn't start",
+        },
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_a_session_file_for_a_lecture_already_typed_in_on_paper_is_imported_with_a_warning(
+    central_pc, hod, capture_device, lecture, lecture_held
+):
+    """The laptop was revived after the HOD typed its lecture's paper sheet in alone."""
+    paper = typed_in_alone(central_pc, hod, lecture)
+
+    result = imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    assert result["class_session"]["paper_duplicate_of"] == {
+        "id": paper["id"],
+        "opened_at": "2027-01-11T07:00:00+00:00",
+        "closed_at": "2027-01-11T09:00:00+00:00",
+    }
+    r = central_pc.get(f"/api/semesters/{lecture['semester']}/held-class-sessions", headers=hod)
+    assert len(r.json()) == 2  # still imported: the HOD decides which one to void
+
+
+def test_importing_the_file_again_still_warns_of_the_paper_duplicate(
+    central_pc, hod, capture_device, lecture, lecture_held
+):
+    paper = typed_in_alone(central_pc, hod, lecture)
+    content = session_file(capture_device, lecture_held)
+    imported(central_pc, hod, content)
+
+    again = import_file(central_pc, hod, content)
+
+    assert again.json()["class_session"]["paper_duplicate_of"]["id"] == paper["id"]
+
+
+@pytest.mark.parametrize(
+    ("opened_at", "closed_at"),
+    [
+        ("2027-01-11T06:00:00+01:00", "2027-01-11T07:00:00+01:00"),  # over before it opened
+        ("2027-01-11T06:00:00+01:00", "2027-01-11T09:00:00+01:00"),  # closed as it opened
+    ],
+)
+def test_a_paper_class_session_at_another_time_is_no_duplicate(
+    central_pc, hod, capture_device, lecture, lecture_held, opened_at, closed_at
+):
+    typed_in_alone(central_pc, hod, lecture, opened_at, closed_at)
+
+    result = imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    assert result["class_session"]["paper_duplicate_of"] is None
+
+
+def test_a_paper_class_session_of_another_course_is_no_duplicate(
+    central_pc, hod, capture_device, lecture, lecture_held
+):
+    lecture["com112"] = run_course(
+        central_pc, hod, lecture["semester"], "COM 112", lecture["okafor"], [lecture["ngozi"]]
+    )
+    typed_in_alone(central_pc, hod, lecture, course="com112")
+
+    result = imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    assert result["class_session"]["paper_duplicate_of"] is None
+
+
+def test_a_void_paper_class_session_is_no_duplicate(
+    central_pc, hod, capture_device, lecture, lecture_held
+):
+    paper = typed_in_alone(central_pc, hod, lecture)
+    r = central_pc.post(
+        f"/api/held-class-sessions/{paper['id']}/void",
+        json={"reason": "Typed in twice"},
+        headers=hod,
+    )
+    assert r.status_code == 200, r.text
+
+    result = imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    assert result["class_session"]["paper_duplicate_of"] is None
+
+
+def test_voiding_the_paper_class_session_clears_the_warning(
+    central_pc, hod, capture_device, lecture, lecture_held
+):
+    paper = typed_in_alone(central_pc, hod, lecture)
+    scanned = imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    r = central_pc.post(
+        f"/api/held-class-sessions/{paper['id']}/void",
+        json={"reason": "The laptop's Session File came in after all"},
+        headers=hod,
+    )
+    assert r.status_code == 200, r.text
+
+    held = central_pc.get(f"/api/held-class-sessions/{scanned['class_session']['id']}", headers=hod)
+    assert held.json()["paper_duplicate_of"] is None
 
 
 def handovers(central_pc: TestClient, hod: dict[str, str]) -> list[dict]:

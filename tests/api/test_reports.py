@@ -296,6 +296,41 @@ def test_a_class_session_dated_after_its_import_is_shown_flagged(
 # --- Their Students on other Departments' Courses (ADR-0004) -----------------------------------
 
 
+def test_a_class_session_imported_after_its_lecture_was_typed_in_on_paper_is_shown(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """Counted twice until the HOD voids one: the summary says which two."""
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=90)
+    close(capture_device, session)
+    clock.advance(hours=2)
+    r = central_pc.post(
+        f"/api/semesters/{lecture['semester']}/paper-class-sessions",
+        json={
+            "course_id": lecture["com111"],
+            "opened_at": "2027-01-11T09:00:00+01:00",
+            "closed_at": "2027-01-11T10:30:00+01:00",
+            "present_student_ids": [lecture["ngozi"]],
+            "reason": "The laptop wouldn't start",
+        },
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+    paper = r.json()
+    scanned = imported(central_pc, hod, session_file(capture_device, session))["class_session"]
+
+    com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
+
+    assert com111["class_sessions"] == 2
+    assert com111["paper_duplicates"] == [
+        {
+            "id": scanned["id"],
+            "opened_at": scanned["opened_at"],
+            "paper_class_session": {"id": paper["id"], "opened_at": paper["opened_at"]},
+        }
+    ]
+
+
 @pytest.fixture
 def gns101(tmp_path, central_pc, hod, lecture, clock, face_engine) -> dict:
     """General Studies runs GNS 101 this Semester for Ngozi and Kemi of Computer Science and an

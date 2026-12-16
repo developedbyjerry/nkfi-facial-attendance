@@ -1,6 +1,7 @@
 /** Corrections, Void Class Sessions and Paper Class Sessions, as the screens word them. */
 
-import type { MarkStatus, Void } from "./api";
+import type { MarkStatus, PaperDuplicate, Void } from "./api";
+import { formatDateTime } from "./dates";
 
 const STATUS: Record<MarkStatus, string> = { present: "Present", absent: "Absent" };
 
@@ -33,10 +34,15 @@ export function heldLineNote(line: {
   paper: boolean;
   void: Void | null;
   corrections: number;
+  paper_duplicate_of: PaperDuplicate | null;
 }): string {
   if (line.void) return "Void: counts for no one";
   const parts = [`${line.present} of ${line.expected} Present`];
   if (line.outside_timetable) parts.push("outside the Timetable");
+  if (line.paper_duplicate_of) {
+    const paper = formatDateTime(line.paper_duplicate_of.opened_at);
+    parts.push(`counted twice: also typed in on paper for ${paper}`);
+  }
   if (line.paper) parts.push("on paper");
   if (line.corrections > 0) {
     parts.push(line.corrections === 1 ? "1 Correction" : `${line.corrections} Corrections`);

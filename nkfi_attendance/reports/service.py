@@ -8,7 +8,8 @@ noon counts that morning's Class Session too. Exam Eligibility needs a rate of a
 
 Only Class Sessions in the master record count: imported, or typed in from paper. One still
 on a laptop isn't there yet. A Void Class Session counts for no one; the summary lists it
-apart, with the Paper Class Sessions and each Student's Corrections, for the HOD to see.
+apart, with the Paper Class Sessions and each Student's Corrections, for the HOD to see. A
+Paper Duplicate counts twice until the HOD voids one of the two, so the summary names both.
 """
 
 from __future__ import annotations
@@ -75,6 +76,17 @@ class FlaggedClassSession:
 
 
 @dataclass(frozen=True)
+class PaperDuplicateNote:
+    """An imported Class Session and the Paper Class Session, typed in alone, of the same
+    lecture: it counts twice until the HOD voids one."""
+
+    id: int
+    opened_at: datetime
+    paper_id: int
+    paper_opened_at: datetime
+
+
+@dataclass(frozen=True)
 class StudentAttendance:
     student: Student
     registered_at: datetime
@@ -102,6 +114,7 @@ class CourseAttendance:
     flagged: tuple[FlaggedClassSession, ...]  # for the HOD to judge
     void: tuple[VoidNote, ...]
     paper: tuple[PaperNote, ...]
+    paper_duplicates: tuple[PaperDuplicateNote, ...]
     students: tuple[StudentAttendance, ...]
 
 
@@ -207,10 +220,15 @@ def _course_attendance(
     paper = tuple(
         PaperNote(h.id, h.opened_at, h.paper.reason) for h in sessions if h.paper is not None
     )
+    duplicates = tuple(
+        PaperDuplicateNote(h.id, h.opened_at, d.id, d.opened_at)
+        for h in sessions
+        if (d := h.paper_duplicate_of) is not None
+    )
     # Every Correction stays on reports, even in a Class Session voided afterwards.
     made = corrections.corrections_of(db, [s.id for s in of_course])
     students = tuple(_student_attendance(r, of_course, made) for r in registrations)
-    return CourseAttendance(course, len(sessions), flagged, void, paper, students)
+    return CourseAttendance(course, len(sessions), flagged, void, paper, duplicates, students)
 
 
 def _student_attendance(

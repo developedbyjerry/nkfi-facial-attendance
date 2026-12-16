@@ -67,6 +67,14 @@
         )}
       </p>
     {/each}
+    {#each attendance.paper_duplicates as duplicate (duplicate.id)}
+      <p class="flag" role="note">
+        Paper Duplicate, the Class Session of {formatDateTime(duplicate.opened_at)}: its paper sheet
+        was also typed in alone, as the Class Session of {formatDateTime(
+          duplicate.paper_class_session.opened_at,
+        )}. The lecture counts twice until you void one of them.
+      </p>
+    {/each}
     {#each attendance.void_class_sessions as voided (voided.id)}
       <p class="void" role="note">
         Void, the Class Session of {formatDateTime(voided.opened_at)}: {voided.reason}. It counts
@@ -155,13 +163,6 @@
   .course h2,
   .course .hint {
     margin: 0;
-  }
-
-  .flag {
-    margin: 0;
-    padding: 0.75rem 1rem;
-    border-left: 6px solid var(--red);
-    background: var(--red-wash);
   }
 
   .line-note {

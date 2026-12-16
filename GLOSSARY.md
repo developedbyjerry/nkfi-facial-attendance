@@ -118,6 +118,10 @@ _Avoid_: Deleted session, cancelled lecture
 A **Class Session** taken on a paper sheet because the **Capture Device** failed, which the **HOD** types in on the **Central PC**, with the reason. Every Present mark from the sheet is a **Manual Mark**. If the laptop handed over the part before it failed, the sheet finishes that Class Session and its scanned marks stay; otherwise the sheet is typed in alone, with no Capture Device.
 _Avoid_: Offline session, backup sheet
 
+**Paper Duplicate**:
+A warning the **Central PC** shows on an imported **Class Session** whose lecture was also typed in alone as a **Paper Class Session**: same **Course** and **Semester**, at overlapping times, neither void. Both count toward the **Attendance Rate** until the **HOD** voids one; to keep the laptop's scans, they void the paper one and finish the imported one on paper. The Session File is still imported, and the warning goes once either is void.
+_Avoid_: Conflict, clash (a clash is two Lecture Slots at once), double import (the same Session File twice changes nothing)
+
 **Attendance Mark**:
 A **Student**'s status, Present or Absent, in one **Class Session**. Each **Student** with a **Course Registration** for the **Course** gets exactly one per session.
 _Avoid_: Log, scan, entry

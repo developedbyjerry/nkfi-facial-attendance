@@ -46,6 +46,7 @@ const IMPORTED: ImportedClassSession = {
   paper: false,
   paper_reason: null,
   void: null,
+  paper_duplicate_of: null,
 };
 
 const BELLOS_LAPTOP: Handover = {
@@ -103,6 +104,29 @@ describe("SessionFiles", () => {
     const [path, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(path).toBe("/api/session-files");
     expect(init.body).toBe(file);
+  });
+
+  it("warns when the lecture's paper sheet was already typed in alone", async () => {
+    const twice: ImportedClassSession = {
+      ...IMPORTED,
+      timing_flags: [],
+      paper_duplicate_of: { id: 8, opened_at: local(11, 8, 50), closed_at: local(11, 10, 0) },
+    };
+    centralPcAnswers(
+      [200, [BELLOS_LAPTOP]],
+      [201, { class_session: twice, already_imported: false }],
+      [200, [BELLOS_LAPTOP]],
+    );
+    render(SessionFiles, { onBack: vi.fn() });
+
+    const file = new File(["{}"], "COM111-2027-01-11-0900.nkfisession");
+    await fireEvent.change(screen.getByLabelText("Session File"), { target: { files: [file] } });
+    await fireEvent.submit(screen.getByRole("button", { name: "Import Session File" }));
+
+    await screen.findByRole("heading", { name: "COM 111 Intro to Computing" });
+    expect(screen.getByRole("note").textContent?.replace(/\s+/g, " ")).toMatch(
+      /^Paper Duplicate: its paper sheet was already typed in alone, as the Class Session of 11 Jan 2027, 08:50\. The lecture counts twice/,
+    );
   });
 
   it("lists Class Sessions closed on laptops but not imported yet", async () => {

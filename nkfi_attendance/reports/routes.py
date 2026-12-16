@@ -80,6 +80,17 @@ def course_json(c: service.CourseAttendance) -> dict[str, object]:
         "paper_class_sessions": [
             {"id": p.id, "opened_at": p.opened_at.isoformat(), "reason": p.reason} for p in c.paper
         ],
+        "paper_duplicates": [
+            {
+                "id": d.id,
+                "opened_at": d.opened_at.isoformat(),
+                "paper_class_session": {
+                    "id": d.paper_id,
+                    "opened_at": d.paper_opened_at.isoformat(),
+                },
+            }
+            for d in c.paper_duplicates
+        ],
         "students": [student_json(s) for s in c.students],
     }
 

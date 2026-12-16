@@ -521,6 +521,13 @@ export type TimingFlag = "clock_went_back" | "dated_after_import";
 export type Void = { reason: string; voided_at: string };
 
 /**
+ * The Paper Class Session, typed in alone, of the same lecture as an imported Class Session:
+ * same Course and Semester, at overlapping times, neither void. The lecture counts twice
+ * until the HOD voids one of them.
+ */
+export type PaperDuplicate = { id: number; opened_at: string; closed_at: string };
+
+/**
  * A Class Session in the Central PC's master record: imported from a Session File, or typed
  * in from a paper sheet. A Paper Class Session typed in alone has no Capture Device.
  */
@@ -547,6 +554,7 @@ export type ImportedClassSession = {
   paper: boolean;
   paper_reason: string | null;
   void: Void | null;
+  paper_duplicate_of: PaperDuplicate | null;
 };
 
 export type ImportResult = { class_session: ImportedClassSession; already_imported: boolean };
@@ -610,6 +618,12 @@ export type CourseAttendance = {
   /** Counted in no one's Attendance Rate. */
   void_class_sessions: ({ id: number; opened_at: string } & Void)[];
   paper_class_sessions: { id: number; opened_at: string; reason: string }[];
+  /** Imported Class Sessions whose lecture was also typed in alone: each counts twice. */
+  paper_duplicates: {
+    id: number;
+    opened_at: string;
+    paper_class_session: { id: number; opened_at: string };
+  }[];
   students: StudentAttendance[];
 };
 
@@ -655,6 +669,7 @@ export type HeldClassSessionLine = {
   timing_flags: TimingFlag[];
   paper: boolean;
   void: Void | null;
+  paper_duplicate_of: PaperDuplicate | null;
   corrections: number;
 };
 
