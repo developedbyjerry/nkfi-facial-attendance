@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -31,6 +31,7 @@ GENERAL_STUDIES = "GNS"
 STUDENT_DEPARTMENTS = tuple(code for code, _ in DEPARTMENTS if code != GENERAL_STUDIES)
 
 Level = Literal["ND I", "ND II"]
+LeftReason = Literal["graduated", "withdrawn", "expelled"]
 
 
 class UnknownDepartment(Exception):
@@ -47,6 +48,13 @@ class NotFound(Exception):
 
 class NoOwnStudents(Exception):
     """General Studies teaches other Departments' Students and has none of its own."""
+
+
+class HasLeft(Exception):
+    """The Student has left NKFI: nothing new can be done for them."""
+
+    def __init__(self, student: Student) -> None:
+        self.student = student
 
 
 def sees_every_department(department: str) -> bool:
@@ -428,7 +436,8 @@ def courses_taught_by(
     db: Database, department: str, lecturer_id: int, running_on_or_after: date
 ) -> list[TaughtCourse]:
     """The Lecturer's Courses in Semesters that haven't ended by `running_on_or_after`,
-    earliest Semester first. Registered Students may come from any Department (GNS)."""
+    earliest Semester first. Registered Students may come from any Department (GNS); those
+    who have left are left out."""
     with db.connect() as conn:
         _check_own(
             conn,
@@ -453,7 +462,7 @@ def courses_taught_by(
                 """
                 SELECT st.* FROM course_registrations cr
                   JOIN students st ON st.id = cr.student_id
-                 WHERE cr.semester_id = ? AND cr.course_id = ?
+                 WHERE cr.semester_id = ? AND cr.course_id = ? AND st.left_at IS NULL
                  ORDER BY st.matric_number
                 """,
                 (r["semester_id"], r["id"]),
@@ -472,16 +481,34 @@ def courses_taught_by(
 
 
 @dataclass(frozen=True)
+class Departure:
+    """How and when a Student left NKFI."""
+
+    reason: LeftReason
+    left_at: datetime
+
+
+@dataclass(frozen=True)
 class Student:
     id: int
     matric_number: str
     name: str
     department: str
     level: Level
+    # Set once they have left. They stay on record, under their Matric Number, for the
+    # attendance history; their face data is gone.
+    left: Departure | None = None
 
 
 def _student(row: sqlite3.Row) -> Student:
-    return Student(row["id"], row["matric_number"], row["name"], row["department"], row["level"])
+    left = (
+        Departure(row["left_reason"], datetime.fromisoformat(row["left_at"]))
+        if row["left_at"]
+        else None
+    )
+    return Student(
+        row["id"], row["matric_number"], row["name"], row["department"], row["level"], left
+    )
 
 
 def create_student(
@@ -538,11 +565,76 @@ def visible_student(db: Database, department: str, student_id: int) -> Student:
     return student
 
 
+def record_departure(
+    db: Database, department: str, student_id: int, reason: LeftReason, now: datetime
+) -> Student:
+    """One of the Department's Students has left NKFI. Their face data and Enrollment Photo
+    are deleted; their record, Course Registrations and Attendance Marks stay, so reports
+    still show them by Matric Number. Raise NotFound for any other Student, HasLeft if they
+    have left already."""
+    with db.connect() as conn:
+        # Overwrite the deleted face data in the database file, rather than leave it in
+        # free pages for anyone reading the file.
+        conn.execute("PRAGMA secure_delete = ON")
+        row = conn.execute(
+            "SELECT * FROM students WHERE id = ? AND department = ?", (student_id, department)
+        ).fetchone()
+        if row is None:
+            raise NotFound
+        student = _student(row)
+        if student.left:
+            raise HasLeft(student)
+        conn.execute(
+            "UPDATE students SET left_at = ?, left_reason = ? WHERE id = ?",
+            (now.isoformat(), reason, student_id),
+        )
+        # Face Enrollment builds on the directory, so it is imported here, not at the top.
+        from nkfi_attendance.enrollment import service as enrollment
+
+        enrollment.delete_face_data(conn, student_id)
+    return replace(student, left=Departure(reason, now))
+
+
+class NotPromotable(Exception):
+    """Some of the Students chosen for Promotion aren't in ND I."""
+
+    def __init__(self, students: Iterable[Student]) -> None:
+        self.students = tuple(students)
+
+
+def promote(db: Database, department: str, student_ids: Iterable[int]) -> int:
+    """Promotion: move these ND I Students of the Department to ND II, all or none. The
+    Students left out, such as those repeating ND I, stay where they are. Face Enrollment is
+    untouched. Raise NotFound if any isn't the Department's own, NotPromotable if any isn't
+    in ND I, HasLeft if any has left NKFI. Returns how many were promoted."""
+    wanted = sorted(set(student_ids))
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM students WHERE department = ?"
+            " AND id IN (SELECT value FROM json_each(?)) ORDER BY matric_number",
+            (department, json.dumps(wanted)),
+        ).fetchall()
+        if len(rows) != len(wanted):
+            raise NotFound
+        chosen = [_student(r) for r in rows]
+        gone = next((s for s in chosen if s.left), None)
+        if gone:
+            raise HasLeft(gone)
+        stuck = [s for s in chosen if s.level != "ND I"]
+        if stuck:
+            raise NotPromotable(stuck)
+        conn.execute(
+            "UPDATE students SET level = 'ND II' WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(wanted),),
+        )
+    return len(wanted)
+
+
 def _check_registrable(conn: sqlite3.Connection, course_id: int, student_id: int) -> None:
-    """A Student from one of the Departments the Course is taught to."""
+    """A Student from one of the Departments the Course is taught to, still at NKFI."""
     row = conn.execute(
         """
-        SELECT 1 FROM students s
+        SELECT s.* FROM students s
           JOIN course_taught_to a ON a.department = s.department AND a.course_id = ?
          WHERE s.id = ?
         """,
@@ -550,18 +642,22 @@ def _check_registrable(conn: sqlite3.Connection, course_id: int, student_id: int
     ).fetchone()
     if row is None:
         raise NotFound
+    if row["left_at"]:
+        raise HasLeft(_student(row))
 
 
 def registrable_students(
     db: Database, department: str, semester_id: int, course_id: int
 ) -> list[Student]:
-    """Every Student the Course can register, from the Departments it is taught to."""
+    """Every Student the Course can register, from the Departments it is taught to, who
+    hasn't left NKFI."""
     with db.connect() as conn:
         check_semester_course(conn, department, semester_id, course_id)
         rows = conn.execute(
             """
             SELECT s.* FROM students s
               JOIN course_taught_to a ON a.department = s.department AND a.course_id = ?
+             WHERE s.left_at IS NULL
              ORDER BY s.matric_number
             """,
             (course_id,),
@@ -655,7 +751,8 @@ def registered_elsewhere(
 def prefill_course_registrations(
     db: Database, department: str, semester_id: int, course_id: int, now: datetime
 ) -> int:
-    """Register every Student at the Course's Level from the Departments it is taught to.
+    """Register every Student at the Course's Level from the Departments it is taught to,
+    except those who have left NKFI.
     Returns how many were added; Students already registered keep their registration date."""
     with db.connect() as conn:
         check_semester_course(conn, department, semester_id, course_id)
@@ -667,7 +764,7 @@ def prefill_course_registrations(
               FROM courses c
               JOIN course_taught_to a ON a.course_id = c.id
               JOIN students s ON s.level = c.level AND s.department = a.department
-             WHERE c.id = :course
+             WHERE c.id = :course AND s.left_at IS NULL
             """,
             {"semester": semester_id, "course": course_id, "now": now.isoformat()},
         )
@@ -682,7 +779,8 @@ def add_course_registration(
     student_id: int,
     now: datetime,
 ) -> None:
-    """Register one Student, such as a Carryover Student. Registering twice changes nothing."""
+    """Register one Student, such as a Carryover Student. Registering twice changes nothing.
+    Raise HasLeft for a Student who has left NKFI."""
     with db.connect() as conn:
         check_semester_course(conn, department, semester_id, course_id)
         _check_registrable(conn, course_id, student_id)

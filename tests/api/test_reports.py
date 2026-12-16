@@ -191,6 +191,27 @@ def test_a_class_session_held_earlier_on_the_day_of_registration_counts(
 # --- Whose summary --------------------------------------------------------------------------
 
 
+def test_a_student_who_has_left_keeps_their_past_attendance_by_matric_number(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """Class Sessions after they left don't count, even on a laptop with an older pack."""
+    hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    r = central_pc.put(
+        f"/api/students/{lecture['ngozi']}/departure", json={"reason": "withdrawn"}, headers=hod
+    )
+    assert r.status_code == 200, r.text
+    hod = next_day(central_pc, clock)
+    hold(central_pc, hod, capture_device, lecture, clock, scanned=("ibrahim",))
+
+    com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
+
+    ngozi = row_of(com111, lecture["ngozi"])
+    assert ngozi["student"]["matric_number"] == "ND/CS/24/001"
+    assert (ngozi["present"], ngozi["class_sessions"], ngozi["attendance_rate"]) == (1, 1, 1.0)
+    ibrahim = row_of(com111, lecture["ibrahim"])
+    assert (ibrahim["present"], ibrahim["class_sessions"]) == (1, 2)
+
+
 def test_another_departments_semester_is_not_found(central_pc, hod, lecture):
     r = central_pc.get(
         f"/api/semesters/{lecture['semester']}/attendance-summary", headers=hod_of(central_pc, "EE")

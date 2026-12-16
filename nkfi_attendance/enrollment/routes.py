@@ -67,6 +67,12 @@ def refusal(error: Exception) -> HTTPException:
     match error:
         case directory.NotFound():
             return HTTPException(404, NOT_YOUR_STUDENT)
+        case directory.HasLeft(student=student) if student.left:
+            return HTTPException(
+                409,
+                f"{student.name} ({student.matric_number}) has left NKFI"
+                f" ({student.left.reason}), so their face isn't enrolled",
+            )
         case service.AlreadyEnrolled():
             return HTTPException(
                 409, "This Student is already enrolled. Add snapshots to their enrollment instead"

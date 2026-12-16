@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Self
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from nkfi_attendance.directory.service import Level
+from nkfi_attendance.directory.service import LeftReason, Level
 from nkfi_attendance.fields import Name, Pin
 
 CourseCode = Annotated[
@@ -55,6 +55,15 @@ class LecturerRequest(BaseModel):
 
 class AssignmentRequest(BaseModel):
     lecturer_id: int
+
+
+class PromotionRequest(BaseModel):
+    # The ND I Students to promote; those left out stay in ND I.
+    student_ids: Annotated[list[int], Field(min_length=1)]
+
+
+class DepartureRequest(BaseModel):
+    reason: LeftReason
 
 
 class StudentRequest(BaseModel):
