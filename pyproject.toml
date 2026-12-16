@@ -24,6 +24,7 @@ dev = [
     "pypdf>=5.0",  # tests read the text of exported PDF sheets
     "ruff>=0.15",
     "pyright>=1.1.400",
+    "pip-tools>=7.4",  # regenerates requirements.lock for the release (#18)
 ]
 
 [build-system]

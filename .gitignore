@@ -25,3 +25,7 @@ nkfi_attendance/static/app/
 
 # Face models are downloaded by scripts/fetch_models.py, never committed
 nkfi_attendance/face/models/*.onnx
+
+# The release build (scripts/build_release.py): downloads, the laid-out release, the zip
+build/
+dist/
