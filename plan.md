@@ -53,7 +53,7 @@ nkfi-facial-attendance/
 │   ├── enrollment/                # Face Enrollment: ID check, consent, snapshots, look-alikes
 │   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
 │   ├── class_sessions/            # #9 Class Session, Attendance Mark; uncertain matches, Manual Mark (#11)
-│   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules
+│   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules; the lectures each slot has had so far
 │   ├── session_files/             # #12 Session File: saved and signed on a laptop, imported on the Central PC
 │   ├── corrections/               # #14 Correction, Void and Paper Class Sessions (ADR-0005); the Class Sessions stay in session_files/
 │   ├── reports/                   # #13 Attendance Rate, Exam Eligibility; #15 Attendance Sheets (sheets.py, excel.py, pdf.py), Verification Codes
@@ -123,7 +123,7 @@ Dependency rules:
 | #16 ✅ | Promotion, Student departure | `directory/` (Promotion; Departure, which asks `enrollment/` to delete the face data), `devices/` (via `directory.courses_taught_by`: left out of Capture Packs), `reports/` (no Class Sessions after a Departure count), `views/Students.svelte` |
 | #17 | Daily USB backup and restore | `backup/` |
 | #18 | Self-contained Windows release | `scripts/build_release.py` |
-| #28 (part) | Semester Timetable and missed lectures | `timetable/`, `directory/` (Courses taught to other Departments), `devices/` (the pack carries Lecture Slots), `class_sessions/` (outside the Timetable), `views/Timetable.svelte`. Still to do after #12: the mark after import, and the missed-lectures list |
+| #28 ✅ | Semester Timetable and missed lectures | `timetable/` (Lecture Slots, the lectures due), `directory/` (Courses taught to other Departments), `devices/` (the pack carries Lecture Slots), `class_sessions/` (outside the Timetable), `session_files/` (the mark after import), `reports/` (missed lectures), `views/Timetable.svelte`, `views/ClassSessions.svelte` |
 
 Each ticket also adds its screens to `ui/src/views/`, its endpoints to `ui/src/lib/api.ts`, and its tests to `tests/api/test_<module>.py`.
 

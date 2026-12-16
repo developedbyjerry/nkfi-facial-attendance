@@ -28,6 +28,7 @@ from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Course, Semester, Student
 from nkfi_attendance.machine import service as machine
 from nkfi_attendance.session_files import service as session_files
+from nkfi_attendance.timetable import service as timetable
 
 EXAM_ELIGIBILITY = Fraction(3, 4)
 
@@ -153,6 +154,38 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
         for elsewhere in directory.registered_elsewhere(db, department, semester_id)
     )
     return SemesterSummary(semester, courses, others)
+
+
+def missed_lectures(
+    db: Database, department: str, semester_id: int, now: datetime
+) -> list[timetable.SlotOccurrence]:
+    """The Semester's past Lecture Slot occurrences with no Class Session in the master
+    record, by Lecturer and then by time. Each non-void Class Session holds one occurrence
+    of its Course: the one under way when it opened, else the one it opened just before.
+    Missed lectures count toward no one's Attendance Rate: only Class Sessions held do.
+    Raise directory.NotFound for a Semester outside the Department."""
+    due = timetable.occurrences_due(db, department, semester_id, now)
+    held: set[int] = set()
+    for session in session_files.held_class_sessions(db, department, semester_id):
+        if session.void is not None:
+            continue
+        candidates = [
+            i
+            for i, o in enumerate(due)
+            if o.slot.course.id == session.course_id and o.held_by(session.opened_at)
+        ]
+        under_way = [i for i in candidates if due[i].starts_at <= session.opened_at]
+        if under_way or candidates:
+            held.add((under_way or candidates)[0])
+    missed = [o for i, o in enumerate(due) if i not in held]
+    return sorted(
+        missed,
+        key=lambda o: (
+            o.slot.lecturer is None,
+            o.slot.lecturer.name if o.slot.lecturer else "",
+            o.starts_at,
+        ),
+    )
 
 
 def _course_attendance(

@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import re
 import unicodedata
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +28,7 @@ from tests.api.test_devices import (
     run_course,
 )
 from tests.api.test_session_files import close, imported, session_file
+from tests.api.test_timetable import around_now, timetable_com111
 from tests.conftest import hod_of, login, machine
 
 
@@ -627,3 +629,179 @@ def test_pdf_sheets_print_every_name_as_typed_in_windows_own_font(tmp_path, cloc
         text = pdf_text(sheet(pc, hod, path, "pdf").content)
 
     assert unicodedata.normalize("NFC", "Ọlájídé Àjàyí") in unicodedata.normalize("NFC", text)
+
+
+# --- Missed lectures (#28) ---------------------------------------------------------------
+
+
+def missed_lectures(central_pc, hod, semester: int) -> list[dict]:
+    r = central_pc.get(f"/api/semesters/{semester}/missed-lectures", headers=hod)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat()
+
+
+def test_a_past_lecture_slot_with_no_class_session_is_a_missed_lecture(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """COM 111 is timetabled from an hour from now, for an hour, and nobody opens it."""
+    start = clock.now() + timedelta(hours=1)
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    assert missed_lectures(central_pc, hod, lecture["semester"]) == []  # not over yet
+
+    clock.advance(hours=3)
+
+    assert missed_lectures(central_pc, hod, lecture["semester"]) == [
+        {
+            "lecturer": {"id": lecture["okafor"], "name": "Dr Chinedu Okafor"},
+            "course": {"id": lecture["com111"], "code": "COM 111", "title": "COM 111"},
+            "starts_at": iso(start),
+            "ends_at": iso(start + timedelta(hours=1)),
+        }
+    ]
+
+
+def test_a_lecture_is_missed_until_its_session_file_is_imported(
+    central_pc, hod, capture_device, lecture, clock
+):
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    clock.advance(minutes=50)  # ten minutes early: still this lecture
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=70)
+    close(capture_device, session)
+    assert len(missed_lectures(central_pc, hod, lecture["semester"])) == 1
+
+    imported(central_pc, hod, session_file(capture_device, session))
+
+    assert missed_lectures(central_pc, hod, lecture["semester"]) == []
+
+
+def test_a_lecture_slot_counts_only_from_when_it_was_timetabled(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """Entered mid-lecture: this week's lecture had already begun, and the weeks before
+    weren't on the Timetable, so neither is missed. Next week's is."""
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, 30, 60))
+    clock.advance(hours=2)
+    assert missed_lectures(central_pc, hod, lecture["semester"]) == []
+
+    clock.advance(days=7)
+    hod = login(central_pc, "CS", "4821")
+
+    [missed] = missed_lectures(central_pc, hod, lecture["semester"])
+    assert missed["starts_at"] == iso(clock.now() - timedelta(hours=2, minutes=30))
+
+
+def test_a_void_class_session_does_not_hold_the_lecture(
+    central_pc, hod, capture_device, lecture, clock
+):
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    clock.advance(minutes=60)
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=60)
+    close(capture_device, session)
+    held = imported(central_pc, hod, session_file(capture_device, session))["class_session"]
+
+    r = central_pc.post(
+        f"/api/held-class-sessions/{held['id']}/void",
+        json={"reason": "Opened by mistake"},
+        headers=hod,
+    )
+
+    assert r.status_code == 200, r.text
+    assert len(missed_lectures(central_pc, hod, lecture["semester"])) == 1
+
+
+def test_missed_lectures_never_change_an_attendance_rate(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """One make-up lecture with Ngozi Present, then a Lecture Slot nobody holds."""
+    session = opened(capture_device, lecture)
+    turn_and_scan(capture_device, session, "ngozi")
+    clock.advance(minutes=30)
+    close(capture_device, session)
+    imported(central_pc, hod, session_file(capture_device, session))
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    clock.advance(hours=3)
+    assert len(missed_lectures(central_pc, hod, lecture["semester"])) == 1
+
+    r = central_pc.get(f"/api/semesters/{lecture['semester']}/attendance-summary", headers=hod)
+
+    [com111] = r.json()["courses"]
+    assert com111["class_sessions"] == 1
+    ngozi = next(s for s in com111["students"] if s["student"]["id"] == lecture["ngozi"])
+    assert (ngozi["class_sessions"], ngozi["attendance_rate"]) == (1, 1.0)
+
+
+def test_another_departments_missed_lectures_are_not_found(central_pc, hod, lecture):
+    r = central_pc.get(
+        f"/api/semesters/{lecture['semester']}/missed-lectures", headers=hod_of(central_pc, "WF")
+    )
+
+    assert r.status_code == 404
+
+
+def test_one_class_session_holds_only_one_of_two_back_to_back_lectures(
+    central_pc, hod, capture_device, lecture, clock
+):
+    """COM 111 from an hour from now, then again straight after. Opened ten minutes before
+    the second, the Class Session is the first lecture, under way; the second is missed."""
+    second = clock.now() + timedelta(hours=2)
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -120, 180))
+    clock.advance(minutes=110)
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=20)
+    close(capture_device, session)
+    imported(central_pc, hod, session_file(capture_device, session))
+    clock.advance(hours=2)
+
+    [missed] = missed_lectures(central_pc, hod, lecture["semester"])
+    assert missed["starts_at"] == iso(second)
+
+
+def test_a_paper_class_session_in_the_slot_clears_its_missed_lecture(
+    central_pc, hod, capture_device, lecture, clock
+):
+    start = clock.now() + timedelta(hours=1)
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -60, 120))
+    clock.advance(hours=3)
+    assert len(missed_lectures(central_pc, hod, lecture["semester"])) == 1
+
+    r = central_pc.post(
+        f"/api/semesters/{lecture['semester']}/paper-class-sessions",
+        json={
+            "course_id": lecture["com111"],
+            "opened_at": iso(start),
+            "closed_at": iso(start + timedelta(hours=1)),
+            "present_student_ids": [lecture["ngozi"]],
+            "reason": "The laptop wouldn't start",
+        },
+        headers=hod,
+    )
+
+    assert r.status_code == 201, r.text
+    assert missed_lectures(central_pc, hod, lecture["semester"]) == []
+
+
+def test_saving_a_lecture_slot_unchanged_keeps_its_missed_lectures(
+    central_pc, hod, capture_device, lecture, clock
+):
+    day, starts_at, ends_at = around_now(clock, -60, 120)
+    timetable_com111(central_pc, hod, capture_device, lecture, day, starts_at, ends_at)
+    clock.advance(hours=3)
+    [slot] = central_pc.get(f"/api/semesters/{lecture['semester']}/timetable", headers=hod).json()[
+        "lecture_slots"
+    ]
+
+    r = central_pc.put(
+        f"/api/semesters/{lecture['semester']}/lecture-slots/{slot['id']}",
+        json={"day": day, "starts_at": starts_at, "ends_at": ends_at},
+        headers=hod,
+    )
+
+    assert r.status_code == 200, r.text
+    assert len(missed_lectures(central_pc, hod, lecture["semester"])) == 1

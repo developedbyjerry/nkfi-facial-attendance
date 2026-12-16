@@ -56,6 +56,13 @@ function centralPcAnswers(...answers: [number, unknown][]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("HeldClassSession", () => {
+  it("says when a Class Session was a make-up outside the Timetable", async () => {
+    centralPcAnswers([200, { ...SESSION, outside_timetable: true }]);
+    render(HeldClassSession, { sessionId: 5, onBack: vi.fn() });
+
+    expect(await screen.findByText(/A make-up Class Session, outside the Timetable/)).toBeTruthy();
+  });
+
   it("corrects a mark with the HOD's reason and shows it in the history", async () => {
     const correction = {
       id: 1,

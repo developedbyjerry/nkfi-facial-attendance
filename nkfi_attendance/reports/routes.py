@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -107,6 +107,32 @@ def attendance_summary(semester_id: int, department: HodDepartment, db: Db):
 
 
 # --- Attendance Sheets and Verification Codes (#15) ---------------------------------------------
+
+
+@router.get("/semesters/{semester_id}/missed-lectures")
+def missed_lectures(semester_id: int, department: HodDepartment, db: Db, clock: ClockDep):
+    """Past Lecture Slots with no Class Session imported for them, by Lecturer."""
+    try:
+        missed = service.missed_lectures(db, department, semester_id, clock.now())
+    except directory.NotFound:
+        raise not_found() from None
+    return [
+        {
+            "lecturer": (
+                {"id": m.slot.lecturer.id, "name": m.slot.lecturer.name}
+                if m.slot.lecturer
+                else None
+            ),
+            "course": {
+                "id": m.slot.course.id,
+                "code": m.slot.course.code,
+                "title": m.slot.course.title,
+            },
+            "starts_at": m.starts_at.astimezone(UTC).isoformat(),
+            "ends_at": m.ends_at.astimezone(UTC).isoformat(),
+        }
+        for m in missed
+    ]
 
 
 def _download(

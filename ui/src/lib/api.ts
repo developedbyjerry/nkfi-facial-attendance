@@ -645,6 +645,7 @@ export type HeldClassSessionLine = {
   id: number;
   course: { id: number; code: string; title: string };
   opened_at: string;
+  outside_timetable: boolean;
   present: number;
   expected: number;
   timing_flags: TimingFlag[];
@@ -657,6 +658,17 @@ const heldPath = (sessionId: number) => `/api/held-class-sessions/${sessionId}`;
 
 export const listHeldClassSessions = (semesterId: number) =>
   api<HeldClassSessionLine[]>("GET", `/api/semesters/${semesterId}/held-class-sessions`);
+
+/** A past Lecture Slot with no Class Session imported for it. */
+export type MissedLecture = {
+  lecturer: Lecturer | null;
+  course: { id: number; code: string; title: string };
+  starts_at: string;
+  ends_at: string;
+};
+
+export const listMissedLectures = (semesterId: number) =>
+  api<MissedLecture[]>("GET", `/api/semesters/${semesterId}/missed-lectures`);
 
 export const getHeldClassSession = (sessionId: number) =>
   api<HeldClassSession>("GET", heldPath(sessionId));

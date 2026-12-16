@@ -113,6 +113,12 @@
       no one's Attendance Rate and takes no changes.
     </p>
   {/if}
+  {#if session.outside_timetable}
+    <p class="paper" role="note">
+      A make-up Class Session, outside the Timetable: the Lecturer opened it at no Lecture Slot of
+      {session.course.code}. It counts like any other.
+    </p>
+  {/if}
   {#if session.paper}
     <p class="paper" role="note">
       A Paper Class Session: {session.paper_reason}. Students marked Present from the sheet are
