@@ -6,8 +6,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
+from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
-from nkfi_attendance.deps import current_department, get_db, not_found
+from nkfi_attendance.deps import current_department, get_clock, get_db, not_found
 from nkfi_attendance.timetable import service
 from nkfi_attendance.timetable.models import LectureSlotRequest
 
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/api", tags=["timetable"])
 
 HodDepartment = Annotated[str, Depends(current_department)]
 Db = Annotated[Database, Depends(get_db)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
 
 
 def slot_json(slot: service.LectureSlot) -> dict[str, object]:
@@ -59,9 +61,12 @@ def add_lecture_slot(
     body: LectureSlotRequest,
     department: HodDepartment,
     db: Db,
+    clock: ClockDep,
 ):
     try:
-        slot = service.add_lecture_slot(db, department, semester_id, course_id, body.times())
+        slot = service.add_lecture_slot(
+            db, department, semester_id, course_id, body.times(), clock.now()
+        )
     except service.NotFound:
         raise not_found() from None
     except (service.CourseClash, service.LecturerClash) as error:
@@ -71,10 +76,17 @@ def add_lecture_slot(
 
 @router.put("/semesters/{semester_id}/lecture-slots/{slot_id}")
 def move_lecture_slot(
-    semester_id: int, slot_id: int, body: LectureSlotRequest, department: HodDepartment, db: Db
+    semester_id: int,
+    slot_id: int,
+    body: LectureSlotRequest,
+    department: HodDepartment,
+    db: Db,
+    clock: ClockDep,
 ):
     try:
-        slot = service.move_lecture_slot(db, department, semester_id, slot_id, body.times())
+        slot = service.move_lecture_slot(
+            db, department, semester_id, slot_id, body.times(), clock.now()
+        )
     except service.NotFound:
         raise not_found() from None
     except (service.CourseClash, service.LecturerClash) as error:

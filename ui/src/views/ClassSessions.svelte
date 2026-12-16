@@ -13,21 +13,25 @@
     errorText,
     listCourseRegistrations,
     listHeldClassSessions,
+    listMissedLectures,
     semesterCourses,
     type CourseRegistration,
     type HeldClassSessionLine,
+    type MissedLecture,
     type Semester,
     type SemesterCourse,
   } from "../lib/api";
   import { heldLineNote, sheetTimes } from "../lib/corrections";
   import { formatDateTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
+  import { byLecturer, lectureText } from "../lib/timetable";
 
   type Props = { semester: Semester; onOpen: (sessionId: number) => void; onBack: () => void };
 
   let { semester, onOpen, onBack }: Props = $props();
 
   let lines = $state<HeldClassSessionLine[]>([]);
+  let missed = $state<MissedLecture[]>([]);
   let courses = $state<SemesterCourse[]>([]);
   let courseId = $state<number | undefined>(undefined);
   let registered = $state<CourseRegistration[]>([]);
@@ -39,8 +43,11 @@
   let busy = $state(false);
 
   const load = () =>
-    listHeldClassSessions(semester.id)
-      .then((found) => (lines = found))
+    Promise.all([listHeldClassSessions(semester.id), listMissedLectures(semester.id)])
+      .then(([held, notHeld]) => {
+        lines = held;
+        missed = notHeld;
+      })
       .catch((error: unknown) => say(errorText(error), "error"));
 
   onMount(() => {
@@ -106,6 +113,31 @@
     {/each}
   </ul>
 {/if}
+
+<section class="missed" aria-labelledby="missed-title">
+  <h2 id="missed-title">Missed lectures</h2>
+  <p class="hint">
+    Past Lecture Slots with no Class Session on this PC yet. A Session File still on a laptop clears
+    its lecture once imported. Missed lectures count against no Student's Attendance Rate.
+  </p>
+  {#if missed.length === 0}
+    <p class="empty">Every Lecture Slot so far has a Class Session.</p>
+  {:else}
+    {#each byLecturer(missed) as group, i (group.lecturer)}
+      <h3 id={`missed-${i}`}>{group.lecturer}</h3>
+      <ul class="register" aria-labelledby={`missed-${i}`}>
+        {#each group.lectures as lecture (`${lecture.course.id} ${lecture.starts_at}`)}
+          <li>
+            <span class="line-name">
+              {lecture.course.code}<span class="line-detail">{lecture.course.title}</span>
+            </span>
+            <span class="line-note">{lectureText(lecture)}</span>
+          </li>
+        {/each}
+      </ul>
+    {/each}
+  {/if}
+</section>
 
 <form class="entry" aria-labelledby="paper-title" onsubmit={enter}>
   <h2 id="paper-title">Type in a Paper Class Session</h2>

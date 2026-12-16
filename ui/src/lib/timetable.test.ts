@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gridDays, gridHours, placement, slotText } from "./timetable";
+import { byLecturer, gridDays, gridHours, lectureText, placement, slotText } from "./timetable";
 
 const slot = (day: string, starts_at: string, ends_at: string) =>
   ({ day, starts_at, ends_at }) as const;
@@ -49,5 +49,28 @@ describe("placement", () => {
       rowStart: 13,
       rowEnd: 14,
     });
+  });
+});
+
+describe("lectureText", () => {
+  it("names the day, date and times on this computer's clock", () => {
+    const lecture = {
+      starts_at: new Date(2027, 0, 11, 8, 0).toISOString(),
+      ends_at: new Date(2027, 0, 11, 10, 0).toISOString(),
+    };
+    expect(lectureText(lecture)).toBe("Mon, 11 Jan 2027, 08:00 to 10:00");
+  });
+});
+
+describe("byLecturer", () => {
+  it("groups lectures under each Lecturer, and those with none under No Lecturer yet", () => {
+    const okafor = { lecturer: { name: "Dr Okafor" }, n: 1 };
+    const ade = { lecturer: { name: "Engr Ade" }, n: 2 };
+    const nobody = { lecturer: null, n: 3 };
+    expect(byLecturer([okafor, { ...okafor, n: 4 }, ade, nobody])).toEqual([
+      { lecturer: "Dr Okafor", lectures: [okafor, { ...okafor, n: 4 }] },
+      { lecturer: "Engr Ade", lectures: [ade] },
+      { lecturer: "No Lecturer yet", lectures: [nobody] },
+    ]);
   });
 });

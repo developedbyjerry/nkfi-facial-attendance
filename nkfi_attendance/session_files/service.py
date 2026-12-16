@@ -557,6 +557,7 @@ class HeldClassSession:
     id: int
     course_id: int
     opened_at: datetime
+    outside_timetable: bool
     timing_flags: tuple[TimingFlag, ...]
     marks: tuple[HeldMark, ...]
     paper: Paper | None
@@ -591,6 +592,7 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
             r["id"],
             r["course_id"],
             datetime.fromisoformat(r["opened_at"]),
+            bool(r["outside_timetable"]),
             _timing_flags_of(r),
             tuple(by_session.get(r["id"], ())),
             _paper_of(r),

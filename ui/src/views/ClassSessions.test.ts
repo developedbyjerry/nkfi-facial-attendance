@@ -13,6 +13,7 @@ const LINES = [
     opened_at: new Date(2027, 0, 12, 8, 0).toISOString(),
     present: 0,
     expected: 2,
+    outside_timetable: false,
     timing_flags: [],
     paper: false,
     void: { reason: "Opened twice", voided_at: "2027-01-12T10:00:00Z" },
@@ -24,6 +25,7 @@ const LINES = [
     opened_at: new Date(2027, 0, 11, 8, 0).toISOString(),
     present: 1,
     expected: 2,
+    outside_timetable: false,
     timing_flags: [],
     paper: true,
     void: null,
@@ -48,11 +50,38 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("ClassSessions", () => {
   it("lists the Semester's Class Sessions with what was done to them", async () => {
-    centralPcAnswers([200, LINES], [200, []]);
+    centralPcAnswers([200, LINES], [200, []], [200, []]);
     render(ClassSessions, { semester: SEMESTER, onOpen: vi.fn(), onBack: vi.fn() });
 
     expect(await screen.findByText("Void: counts for no one")).toBeTruthy();
     expect(screen.getByText("1 of 2 Present, on paper, 1 Correction")).toBeTruthy();
+  });
+
+  it("lists missed lectures by Lecturer, with when each was timetabled", async () => {
+    const lecture = (lecturer: string, day: number) => ({
+      lecturer: { id: lecturer.length, name: lecturer },
+      course: COURSE,
+      starts_at: new Date(2027, 0, day, 8, 0).toISOString(),
+      ends_at: new Date(2027, 0, day, 10, 0).toISOString(),
+    });
+    centralPcAnswers(
+      [200, []],
+      [200, [lecture("Dr Chinedu Okafor", 11), lecture("Dr Chinedu Okafor", 18)]],
+      [200, []],
+    );
+    render(ClassSessions, { semester: SEMESTER, onOpen: vi.fn(), onBack: vi.fn() });
+
+    const missed = await screen.findByRole("region", { name: "Missed lectures" });
+    const okafor = await within(missed).findByRole("list", { name: "Dr Chinedu Okafor" });
+    expect(within(okafor).getAllByText("COM 111")).toHaveLength(2);
+    expect(within(okafor).getByText(/Mon, 11 Jan 2027, 08:00 to 10:00/)).toBeTruthy();
+  });
+
+  it("says when no lecture has been missed", async () => {
+    centralPcAnswers([200, []], [200, []], [200, []]);
+    render(ClassSessions, { semester: SEMESTER, onOpen: vi.fn(), onBack: vi.fn() });
+
+    expect(await screen.findByText(/Every Lecture Slot so far has a Class Session/)).toBeTruthy();
   });
 
   it("types in a Paper Class Session, marking the ticked Students Present", async () => {
@@ -63,9 +92,11 @@ describe("ClassSessions", () => {
     const course = { ...COURSE, lecturer: { id: 2, name: "Dr Okafor" }, registered: 2 };
     const requests = centralPcAnswers(
       [200, []],
+      [200, []],
       [200, [course]],
       [200, students],
       [201, { id: 7, course: COURSE, opened_at: "2027-01-11T07:00:00Z", present: 1, expected: 2 }],
+      [200, []],
       [200, []],
     );
     const onOpen = vi.fn();
@@ -92,7 +123,7 @@ describe("ClassSessions", () => {
     await fireEvent.submit(form);
 
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(7));
-    expect(requests[3]).toEqual({
+    expect(requests[4]).toEqual({
       url: "/api/semesters/1/paper-class-sessions",
       body: {
         course_id: 3,

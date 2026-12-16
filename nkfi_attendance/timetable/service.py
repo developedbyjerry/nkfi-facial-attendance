@@ -15,7 +15,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import Literal, Protocol
 
 from nkfi_attendance.db.database import Database
@@ -129,28 +129,49 @@ def course_slots(db: Database, semester_id: int, course_id: int) -> list[Lecture
 
 
 def add_lecture_slot(
-    db: Database, department: str, semester_id: int, course_id: int, times: SlotTimes
+    db: Database,
+    department: str,
+    semester_id: int,
+    course_id: int,
+    times: SlotTimes,
+    now: datetime,
 ) -> LectureSlot:
     with db.connect() as conn:
         directory.check_semester_course(conn, department, semester_id, course_id)
         _check_clashes(conn, semester_id, course_id, times, ignoring_slot_id=None)
         cur = conn.execute(
-            "INSERT INTO lecture_slots (semester_id, course_id, day, starts_at, ends_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (semester_id, course_id, DAYS.index(times.day), times.starts_at, times.ends_at),
+            "INSERT INTO lecture_slots"
+            " (semester_id, course_id, day, starts_at, ends_at, timetabled_since)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                semester_id,
+                course_id,
+                DAYS.index(times.day),
+                times.starts_at,
+                times.ends_at,
+                now.isoformat(),
+            ),
         )
         return _slots(conn, "id = ?", (cur.lastrowid,))[0]
 
 
 def move_lecture_slot(
-    db: Database, department: str, semester_id: int, slot_id: int, times: SlotTimes
+    db: Database,
+    department: str,
+    semester_id: int,
+    slot_id: int,
+    times: SlotTimes,
+    now: datetime,
 ) -> LectureSlot:
+    """A moved slot counts missed lectures afresh, from now: the weeks before were at
+    another time."""
     with db.connect() as conn:
         course_id = _own_slot(conn, department, semester_id, slot_id)
         _check_clashes(conn, semester_id, course_id, times, ignoring_slot_id=slot_id)
         conn.execute(
-            "UPDATE lecture_slots SET day = ?, starts_at = ?, ends_at = ? WHERE id = ?",
-            (DAYS.index(times.day), times.starts_at, times.ends_at, slot_id),
+            "UPDATE lecture_slots SET day = ?, starts_at = ?, ends_at = ?, timetabled_since = ?"
+            " WHERE id = ?",
+            (DAYS.index(times.day), times.starts_at, times.ends_at, now.isoformat(), slot_id),
         )
         return _slots(conn, "id = ?", (slot_id,))[0]
 
@@ -159,6 +180,57 @@ def remove_lecture_slot(db: Database, department: str, semester_id: int, slot_id
     with db.connect() as conn:
         _own_slot(conn, department, semester_id, slot_id)
         conn.execute("DELETE FROM lecture_slots WHERE id = ?", (slot_id,))
+
+
+@dataclass(frozen=True)
+class Lecture:
+    """One week's sitting of a Lecture Slot: its date's start and end on the local clock."""
+
+    slot: LectureSlot
+    starts_at: datetime
+    ends_at: datetime
+
+    def held_by(self, opened_at: datetime) -> bool:
+        """Whether a Class Session of the slot's Course opened at `opened_at` is this
+        lecture: opened while it is under way, or up to EARLY_MINUTES before it starts."""
+        early = self.starts_at - timedelta(minutes=EARLY_MINUTES)
+        return early <= opened_at < self.ends_at
+
+
+def lectures_due(db: Database, department: str, semester_id: int, now: datetime) -> list[Lecture]:
+    """Every lecture of the Semester's Timetable that has ended by `now`, oldest first: one
+    per Lecture Slot per week, from the later of the Semester's start and when the slot was
+    timetabled, to the Semester's end. Raise NotFound for a Semester outside the Department."""
+    semester = directory.get_semester(db, department, semester_id)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, timetabled_since FROM lecture_slots WHERE semester_id = ?",
+            (semester_id,),
+        ).fetchall()
+        slots = {s.id: s for s in _slots(conn, "semester_id = ?", (semester_id,))}
+    last_day = min(semester.ends_on, now.astimezone().date())
+    lectures: list[Lecture] = []
+    for row in rows:
+        slot = slots[row["id"]]
+        since = row["timetabled_since"]
+        day = semester.starts_on
+        while day <= last_day:
+            if day.weekday() == DAYS.index(slot.times.day):
+                lecture = Lecture(
+                    slot,
+                    _local(day, slot.times.starts_at),
+                    _local(day, slot.times.ends_at),
+                )
+                timetabled = since is None or datetime.fromisoformat(since) <= lecture.starts_at
+                if timetabled and lecture.ends_at <= now:
+                    lectures.append(lecture)
+            day += timedelta(days=1)
+    return sorted(lectures, key=lambda lecture: lecture.starts_at)
+
+
+def _local(day: date, clock_time: str) -> datetime:
+    """A date and HH:MM on this computer's clock, as an aware moment."""
+    return datetime.combine(day, time.fromisoformat(clock_time)).astimezone()
 
 
 def check_lecturer_free(

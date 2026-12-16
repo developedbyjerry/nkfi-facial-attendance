@@ -29,12 +29,14 @@ export function sheetTimes(
 export function heldLineNote(line: {
   present: number;
   expected: number;
+  outside_timetable: boolean;
   paper: boolean;
   void: Void | null;
   corrections: number;
 }): string {
   if (line.void) return "Void: counts for no one";
   const parts = [`${line.present} of ${line.expected} Present`];
+  if (line.outside_timetable) parts.push("outside the Timetable");
   if (line.paper) parts.push("on paper");
   if (line.corrections > 0) {
     parts.push(line.corrections === 1 ? "1 Correction" : `${line.corrections} Corrections`);

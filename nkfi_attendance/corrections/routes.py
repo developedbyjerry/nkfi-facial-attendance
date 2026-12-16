@@ -96,6 +96,7 @@ def list_held(semester_id: int, department: HodDepartment, db: Db):
             "id": s.held.id,
             "course": {"id": s.course.id, "code": s.course.code, "title": s.course.title},
             "opened_at": s.held.opened_at.isoformat(),
+            "outside_timetable": s.held.outside_timetable,
             "present": s.present,
             "expected": s.expected,
             "timing_flags": list(s.held.timing_flags),

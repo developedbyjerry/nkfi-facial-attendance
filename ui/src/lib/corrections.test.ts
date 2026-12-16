@@ -19,7 +19,14 @@ describe("sheetTimes", () => {
 });
 
 describe("heldLineNote", () => {
-  const line = { present: 2, expected: 3, paper: false, void: null, corrections: 0 };
+  const line = {
+    present: 2,
+    expected: 3,
+    outside_timetable: false,
+    paper: false,
+    void: null,
+    corrections: 0,
+  };
 
   it("counts those Present", () => {
     expect(heldLineNote(line)).toBe("2 of 3 Present");
@@ -30,6 +37,12 @@ describe("heldLineNote", () => {
       "2 of 3 Present, on paper, 1 Correction",
     );
     expect(heldLineNote({ ...line, corrections: 2 })).toBe("2 of 3 Present, 2 Corrections");
+  });
+
+  it("names a make-up Class Session outside the Timetable", () => {
+    expect(heldLineNote({ ...line, outside_timetable: true })).toBe(
+      "2 of 3 Present, outside the Timetable",
+    );
   });
 
   it("says a Void Class Session counts for no one", () => {

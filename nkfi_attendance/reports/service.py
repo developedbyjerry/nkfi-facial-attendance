@@ -28,6 +28,7 @@ from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Course, Semester, Student
 from nkfi_attendance.machine import service as machine
 from nkfi_attendance.session_files import service as session_files
+from nkfi_attendance.timetable import service as timetable
 
 EXAM_ELIGIBILITY = Fraction(3, 4)
 
@@ -153,6 +154,33 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
         for elsewhere in directory.registered_elsewhere(db, department, semester_id)
     )
     return SemesterSummary(semester, courses, others)
+
+
+def missed_lectures(
+    db: Database, department: str, semester_id: int, now: datetime
+) -> list[timetable.Lecture]:
+    """The Semester's past lectures with no Class Session in the master record, by Lecturer
+    and then by time. A void Class Session holds no lecture. Missed lectures count toward
+    no one's Attendance Rate: only Class Sessions held do. Raise directory.NotFound for a
+    Semester outside the Department."""
+    held = [
+        h for h in session_files.held_class_sessions(db, department, semester_id) if h.void is None
+    ]
+    missed = [
+        lecture
+        for lecture in timetable.lectures_due(db, department, semester_id, now)
+        if not any(
+            h.course_id == lecture.slot.course.id and lecture.held_by(h.opened_at) for h in held
+        )
+    ]
+    return sorted(
+        missed,
+        key=lambda m: (
+            m.slot.lecturer is None,
+            m.slot.lecturer.name if m.slot.lecturer else "",
+            m.starts_at,
+        ),
+    )
 
 
 def _course_attendance(

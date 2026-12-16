@@ -10,6 +10,32 @@ export const dayName = (day: string) => day.charAt(0).toUpperCase() + day.slice(
 export const slotText = (slot: Slot) =>
   `${dayName(slot.day)}, ${slot.starts_at} to ${slot.ends_at}`;
 
+const LECTURE_DAY = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** One week's lecture, on this computer's clock: "Mon, 11 Jan 2027, 08:00 to 10:00". */
+export function lectureText(lecture: { starts_at: string; ends_at: string }): string {
+  const starts = new Date(lecture.starts_at);
+  return `${LECTURE_DAY.format(starts)}, ${CLOCK.format(starts)} to ${CLOCK.format(new Date(lecture.ends_at))}`;
+}
+
+/** Lectures grouped under their Lecturer's name, in the order they come. */
+export function byLecturer<T extends { lecturer: { name: string } | null }>(
+  lectures: readonly T[],
+): { lecturer: string; lectures: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const lecture of lectures) {
+    const name = lecture.lecturer?.name ?? "No Lecturer yet";
+    groups.set(name, [...(groups.get(name) ?? []), lecture]);
+  }
+  return [...groups].map(([lecturer, found]) => ({ lecturer, lectures: found }));
+}
+
 /** Monday to Friday, with Saturday only when a Lecture Slot falls on it. */
 export function gridDays(slots: readonly Slot[]): Day[] {
   const weekdays = DAYS.slice(0, 5);
