@@ -27,6 +27,7 @@ from nkfi_attendance.face.engine import FaceEngine, NoFaceEngine
 from nkfi_attendance.face.liveness import LivenessChecks, LivenessRules
 from nkfi_attendance.face.matcher import MatchRules
 from nkfi_attendance.machine.routes import router as machine_router
+from nkfi_attendance.reports.pdf import WINDOWS_FONTS
 from nkfi_attendance.reports.routes import router as reports_router
 from nkfi_attendance.session_files.routes import router as session_files_router
 from nkfi_attendance.timetable.routes import router as timetable_router
@@ -67,6 +68,7 @@ def create_app(
     key_store: KeyStore | None = None,
     match_rules: MatchRules | None = None,
     liveness_rules: LivenessRules | None = None,
+    sheet_fonts: Path | None = WINDOWS_FONTS,
     ui_dir: Path = UI_DIR,
 ) -> FastAPI:
     app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
@@ -79,6 +81,7 @@ def create_app(
     app.state.match_rules = match_rules or MatchRules()
     app.state.opened_packs = OpenedPacks()
     app.state.liveness_checks = LivenessChecks(liveness_rules or LivenessRules())
+    app.state.sheet_fonts = sheet_fonts
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):

@@ -13,15 +13,20 @@ apart, with the Paper Class Sessions and each Student's Corrections, for the HOD
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
+from typing import Literal
 
 from nkfi_attendance.class_sessions.service import Status
 from nkfi_attendance.corrections import service as corrections
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Course, Semester, Student
+from nkfi_attendance.machine import service as machine
 from nkfi_attendance.session_files import service as session_files
 
 EXAM_ELIGIBILITY = Fraction(3, 4)
@@ -209,4 +214,79 @@ def _student_attendance(
     )
     return StudentAttendance(
         student, registration.registered_at, len(counted), present, tuple(manual), corrected
+    )
+
+
+# --- Verification Codes (#15) -----------------------------------------------------------------
+# A Verification Code is computed from everything its Attendance Sheet says, keyed with a
+# secret only this Central PC holds, so no one can make up a code for an edited sheet. Each
+# code issued is kept with the sheet it names, so checking it can read that sheet from the
+# record again and compare.
+
+SheetKind = Literal["class_session", "semester_summary"]
+
+_CODE_SECRET = "verification-codes"  # noqa: S105  (the name it is kept under)
+_CODE_LETTERS = 10  # 50 bits, in Crockford's Base32: no I, L, O or U to misread
+_BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+class UnknownCode(Exception):
+    """No Attendance Sheet of the Department was exported with this code."""
+
+
+@dataclass(frozen=True)
+class IssuedSheet:
+    verification_code: str
+    kind: SheetKind
+    source_id: int
+    exported_at: datetime  # the first time
+
+
+def verification_code(db: Database, content: bytes) -> str:
+    """The code of a sheet saying `content`: ten letters and digits, shown as XXXXX-XXXXX."""
+    digest = hmac.new(machine.secret(db, _CODE_SECRET), content, hashlib.sha256).digest()
+    letters = base64.b32encode(digest)[:_CODE_LETTERS].decode()
+    code = letters.translate(str.maketrans(_BASE32, _CROCKFORD))
+    return _dashed(code)
+
+
+def _dashed(letters: str) -> str:
+    return f"{letters[:5]}-{letters[5:]}"
+
+
+def issue(
+    db: Database, department: str, kind: SheetKind, source_id: int, content: bytes, now: datetime
+) -> IssuedSheet:
+    """Record an Attendance Sheet as exported: its code, and the first time it was."""
+    code = verification_code(db, content)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO attendance_sheets"
+            " (verification_code, department, kind, source_id, exported_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (code, department, kind, source_id, now.isoformat()),
+        )
+    return find_issued(db, department, code)
+
+
+def find_issued(db: Database, department: str, code: str) -> IssuedSheet:
+    """The Department's sheet exported with `code`, as an HOD typed it: any case, with or
+    without its dash, an O for a 0 and an I or L for a 1. Raise UnknownCode."""
+    typed = "".join(code.upper().split()).replace("-", "")
+    typed = typed.translate(str.maketrans("OIL", "011"))
+    if len(typed) != _CODE_LETTERS:
+        raise UnknownCode
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM attendance_sheets WHERE verification_code = ? AND department = ?",
+            (_dashed(typed), department),
+        ).fetchone()
+    if row is None:
+        raise UnknownCode
+    return IssuedSheet(
+        row["verification_code"],
+        row["kind"],
+        row["source_id"],
+        datetime.fromisoformat(row["exported_at"]),
     )

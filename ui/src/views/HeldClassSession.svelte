@@ -6,12 +6,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import SheetDownloads from "../components/SheetDownloads.svelte";
   import StudentChecklist from "../components/StudentChecklist.svelte";
   import TextField from "../components/TextField.svelte";
   import {
     correctMark,
     errorText,
     finishOnPaper,
+    getClassSessionSheet,
     getHeldClassSession,
     voidClassSession,
     type HeldClassSession,
@@ -101,6 +103,9 @@
       session.closed_at,
     )}. {session.present} of {session.expected} Students Present.
   </p>
+  <div class="actions sheets">
+    <SheetDownloads download={(format) => getClassSessionSheet(sessionId, format)} />
+  </div>
 
   {#if session.void}
     <p class="flag" role="note">
@@ -222,6 +227,10 @@
 {/if}
 
 <style>
+  .sheets {
+    margin: 0 0 1.5rem;
+  }
+
   .flag,
   .paper {
     margin: 0 0 1rem;

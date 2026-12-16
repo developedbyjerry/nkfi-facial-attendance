@@ -12,12 +12,16 @@ dependencies = [
     "numpy>=2.0",
     "onnxruntime>=1.18",
     "pillow>=10.0",
+    # Attendance Sheets (#15): Excel through OpenPyXL, PDF through fpdf2.
+    "fpdf2>=2.8",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
     "httpx2",
+    "pypdf>=5.0",  # tests read the text of exported PDF sheets
     "ruff>=0.15",
     "pyright>=1.1.400",
 ]

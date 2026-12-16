@@ -679,3 +679,50 @@ export type PaperSheet = {
 /** A Paper Class Session typed in alone, when the laptop's marks are lost. */
 export const enterPaperClassSession = (semesterId: number, sheet: PaperSheet) =>
   api<HeldClassSession>("POST", `/api/semesters/${semesterId}/paper-class-sessions`, sheet);
+
+// --- Attendance Sheets and Verification Codes (#15) -----------------------------------------
+
+export type SheetFormat = "xlsx" | "pdf";
+
+/** An exported Attendance Sheet: its file, the name to save it under, and its Verification Code. */
+export type DownloadedSheet = { name: string; file: Blob; code: string };
+
+async function downloadSheet(path: string, format: SheetFormat): Promise<DownloadedSheet> {
+  const res = await request("GET", `${path}/sheet.${format}`);
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+  const plain = /filename="([^"]+)"/.exec(disposition)?.[1];
+  const name = encoded ? decodeURIComponent(encoded) : (plain ?? `attendance.${format}`);
+  return { name, file: await res.blob(), code: res.headers.get("X-Verification-Code") ?? "" };
+}
+
+/** A Held Class Session's Attendance Sheet, in Excel or PDF. */
+export const getClassSessionSheet = (sessionId: number, format: SheetFormat) =>
+  downloadSheet(heldPath(sessionId), format);
+
+/** The Semester summary's Attendance Sheet, in Excel or PDF. */
+export const getSemesterSummarySheet = (semesterId: number, format: SheetFormat) =>
+  downloadSheet(`/api/semesters/${semesterId}/attendance-summary`, format);
+
+/** What an Attendance Sheet says, as the record has it now. */
+export type SheetContent = {
+  title: string;
+  details: [string, string][];
+  tables: { heading: string; columns: string[]; rows: string[][] }[];
+};
+
+/**
+ * A Verification Code checked on the Central PC: the sheet it was exported with, read from
+ * the record now, and whether the record still says what that sheet said.
+ */
+export type CheckedSheet = {
+  verification_code: string;
+  kind: "class_session" | "semester_summary";
+  /** The first time the sheet was exported. */
+  exported_at: string;
+  matches: boolean;
+  sheet: SheetContent;
+};
+
+export const checkVerificationCode = (code: string) =>
+  api<CheckedSheet>("GET", `/api/attendance-sheets/${encodeURIComponent(code.trim())}`);

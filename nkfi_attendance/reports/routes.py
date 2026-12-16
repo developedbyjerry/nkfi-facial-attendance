@@ -1,18 +1,27 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 
+from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
-from nkfi_attendance.deps import current_department, get_db, not_found
+from nkfi_attendance.deps import current_department, get_clock, get_db, get_sheet_fonts, not_found
 from nkfi_attendance.directory import service as directory
-from nkfi_attendance.reports import service
+from nkfi_attendance.reports import service, sheets
 
 router = APIRouter(prefix="/api", tags=["reports"])
 
 Db = Annotated[Database, Depends(get_db)]
 HodDepartment = Annotated[str, Depends(current_department)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
+SheetFonts = Annotated[Path | None, Depends(get_sheet_fonts)]
 
 
 def student_json(row: service.StudentAttendance) -> dict[str, object]:
@@ -94,4 +103,101 @@ def attendance_summary(semester_id: int, department: HodDepartment, db: Db):
             }
             for t in found.taught_by_others
         ],
+    }
+
+
+# --- Attendance Sheets and Verification Codes (#15) ---------------------------------------------
+
+
+def _download(
+    db: Database,
+    department: str,
+    read: Callable[[], sheets.AttendanceSheet],
+    extension: sheets.Format,
+    now: datetime,
+    fonts: Path | None,
+) -> Response:
+    """The Attendance Sheet `read` gives, as a file to save. Its Verification Code goes in a
+    header too, for the screen to tell the HOD."""
+    try:
+        sheet = read()
+    except directory.NotFound:
+        raise not_found() from None
+    exported = sheets.export(db, department, sheet, extension, now, fonts)
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]", "-", exported.name)  # for browsers without filename*
+    return Response(
+        exported.content,
+        media_type=exported.media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{plain}";'
+                f" filename*=UTF-8''{quote(exported.name, safe='')}"
+            ),
+            "X-Verification-Code": exported.verification_code,
+        },
+    )
+
+
+@router.get("/held-class-sessions/{session_id}/sheet.{extension}")
+def class_session_sheet(
+    session_id: int,
+    extension: sheets.Format,
+    department: HodDepartment,
+    db: Db,
+    clock: ClockDep,
+    fonts: SheetFonts,
+):
+    """A Held Class Session's Attendance Sheet, in Excel or PDF, with its Verification Code."""
+    read = lambda: sheets.class_session_sheet(db, department, session_id)  # noqa: E731
+    return _download(db, department, read, extension, clock.now(), fonts)
+
+
+@router.get("/semesters/{semester_id}/attendance-summary/sheet.{extension}")
+def semester_summary_sheet(
+    semester_id: int,
+    extension: sheets.Format,
+    department: HodDepartment,
+    db: Db,
+    clock: ClockDep,
+    fonts: SheetFonts,
+):
+    """The Semester summary's Attendance Sheet, in Excel or PDF, with its Verification Code."""
+    read = lambda: sheets.semester_sheet(db, department, semester_id)  # noqa: E731
+    return _download(db, department, read, extension, clock.now(), fonts)
+
+
+UNKNOWN_CODE = (
+    "No Attendance Sheet of your Department was exported with that Verification Code."
+    " Check the code as printed on the sheet, and type it again"
+)
+
+
+@router.get("/attendance-sheets/{code}")
+def check_verification_code(code: str, department: HodDepartment, db: Db):
+    """The Attendance Sheet exported with this Verification Code, read from the record now,
+    and whether it still says what the exported sheet said."""
+    try:
+        checked = sheets.check(db, department, code)
+    except service.UnknownCode:
+        raise HTTPException(404, UNKNOWN_CODE) from None
+    except directory.NotFound:  # its Class Session or Semester has since left the Department
+        raise HTTPException(404, UNKNOWN_CODE) from None
+    sheet = checked.sheet
+    return {
+        "verification_code": checked.issued.verification_code,
+        "kind": checked.issued.kind,
+        "exported_at": checked.issued.exported_at.isoformat(),
+        "matches": checked.matches,
+        "sheet": {
+            "title": sheet.title,
+            "details": [list(d) for d in sheet.details],
+            "tables": [
+                {
+                    "heading": t.heading,
+                    "columns": list(t.columns),
+                    "rows": [list(r) for r in t.rows],
+                }
+                for t in sheet.tables
+            ],
+        },
     }

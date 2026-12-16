@@ -5,9 +5,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import SheetDownloads from "../components/SheetDownloads.svelte";
   import {
     errorText,
     getAttendanceSummary,
+    getSemesterSummarySheet,
     type AttendanceSummary,
     type CourseAttendance,
     type Semester,
@@ -47,6 +49,7 @@
 </p>
 <div class="actions top">
   <button type="button" onclick={onFix}>Correct, void or type in Class Sessions</button>
+  <SheetDownloads download={(format) => getSemesterSummarySheet(semester.id, format)} />
 </div>
 
 {#snippet courseAttendance(attendance: CourseAttendance, key: string, taughtBy: string | null)}

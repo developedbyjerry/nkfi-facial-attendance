@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -43,6 +45,11 @@ def get_match_rules(request: Request) -> MatchRules:
 
 def get_liveness_checks(request: Request) -> LivenessChecks:
     return request.app.state.liveness_checks
+
+
+def get_sheet_fonts(request: Request) -> Path | None:
+    """Where the PDF Attendance Sheets' font comes from: None for the built-in Helvetica."""
+    return request.app.state.sheet_fonts
 
 
 def get_db(request: Request) -> Database:
