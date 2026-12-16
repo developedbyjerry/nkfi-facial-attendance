@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from tests.api.conftest import OKAFORS_PIN
 from tests.api.test_class_sessions import opened, turn_and_scan
-from tests.api.test_devices import register_device
+from tests.api.test_devices import install_key, register_device
 from tests.conftest import hod_of, login
 
 
@@ -328,10 +328,19 @@ def test_a_class_session_dated_after_its_import_is_imported_but_flagged(
 # --- Not handed over yet -------------------------------------------------------------------
 
 
-def awaiting(central_pc: TestClient, hod: dict[str, str]) -> list[dict]:
-    r = central_pc.get("/api/session-files/awaited", headers=hod)
+def handovers(central_pc: TestClient, hod: dict[str, str]) -> list[dict]:
+    r = central_pc.get("/api/session-files/handovers", headers=hod)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def awaiting(central_pc: TestClient, hod: dict[str, str]) -> list[dict]:
+    """The devices with closed Class Sessions known but not imported, and those sessions."""
+    return [
+        {k: v for k, v in h.items() if k != "last_imported_at"}
+        for h in handovers(central_pc, hod)
+        if h["class_sessions"]
+    ]
 
 
 def test_the_central_pc_lists_class_sessions_closed_on_a_device_but_not_imported(
@@ -383,3 +392,67 @@ def test_each_hod_sees_only_their_own_departments_devices_awaited(
 
     assert len(awaiting(central_pc, hod)) == 1
     assert awaiting(central_pc, hod_of(central_pc, "EE")) == []
+
+
+# --- Review follow-ups ------------------------------------------------------------------------
+
+
+def test_a_signature_that_is_not_hex_is_refused_as_altered(
+    central_pc, hod, capture_device, lecture_held
+):
+    content = json.loads(session_file(capture_device, lecture_held))
+    content["signature"] = "é" * 64
+
+    r = import_file(central_pc, hod, json.dumps(content).encode())
+
+    assert r.status_code == 422
+    assert "changed after the laptop saved it" in r.json()["detail"]
+
+
+def test_a_laptop_clock_a_few_minutes_fast_is_not_flagged(
+    central_pc, hod, capture_device, lecture_held, clock
+):
+    content = session_file(capture_device, lecture_held)
+    clock.advance(minutes=-3)  # the Central PC's clock is 3 minutes behind the laptop's
+
+    assert imported(central_pc, hod, content)["class_session"]["timing_flags"] == []
+
+
+def test_a_class_session_imported_by_another_department_is_not_imported_again(
+    central_pc, hod, capture_device, lecture_held
+):
+    """The laptop, registered again to Electrical/Electronic, saves an old CS Class Session."""
+    imported(central_pc, hod, session_file(capture_device, lecture_held))
+    ee = hod_of(central_pc, "EE")
+    adeyemi = central_pc.post(
+        "/api/lecturers", json={"name": "Engr Tunde Adeyemi", "pin": "5170"}, headers=ee
+    ).json()["id"]
+    install_key(capture_device, register_device(central_pc, ee, adeyemi, "Engr Adeyemi's laptop"))
+
+    r = import_file(central_pc, ee, session_file(capture_device, lecture_held))
+
+    assert r.status_code == 409
+    assert "already imported by another Department" in r.json()["detail"]
+
+
+def test_the_central_pc_shows_when_each_device_last_handed_over(
+    central_pc, hod, capture_device, lecture, lecture_held, clock
+):
+    assert handovers(central_pc, hod) == [
+        {
+            "capture_device": {"id": lecture["laptop"], "name": "Dr Okafor's laptop"},
+            "lecturer": {"id": lecture["okafor"], "name": "Dr Chinedu Okafor"},
+            "last_imported_at": None,
+            "class_sessions": [],
+        }
+    ]
+    clock.advance(hours=1)
+    imported(central_pc, hod, session_file(capture_device, lecture_held))
+
+    assert handovers(central_pc, hod)[0]["last_imported_at"] == "2027-01-11T10:30:00+00:00"
+
+
+def test_revoked_devices_are_not_chased_for_handovers(central_pc, hod, capture_device, lecture):
+    central_pc.post(f"/api/capture-devices/{lecture['laptop']}/revoke", headers=hod)
+
+    assert handovers(central_pc, hod) == []

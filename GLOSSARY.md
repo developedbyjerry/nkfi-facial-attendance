@@ -169,7 +169,7 @@ The file a **Capture Device** produces for one closed **Class Session**, which t
 _Avoid_: Sync file, upload, export
 
 **Timing Flag**:
-A warning the **Central PC** records on an imported **Class Session** whose times look wrong: the **Capture Device**'s clock went back (a reading earlier than the one before it, or opening before the laptop's previous Class Session closed), or the Class Session is dated after its import. The Class Session is still imported; the **HOD** judges a clock reset after a power cut apart from back-dating.
+A warning the **Central PC** records on an imported **Class Session** whose times look wrong: the **Capture Device**'s clock went back (a reading earlier than the one before it, or opening before the laptop's previous Class Session closed), or the Class Session is dated after its import, beyond a few minutes' clock drift. The Class Session is still imported; the **HOD** judges a clock reset after a power cut apart from back-dating.
 _Avoid_: Error, rejection, timing violation
 
 **Verification Code**:

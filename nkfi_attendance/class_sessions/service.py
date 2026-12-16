@@ -241,7 +241,8 @@ def open_class_session_now(db: Database, pack: PackContents) -> ClassSession | N
     return None if row is None else get_class_session(db, pack, row["id"])
 
 
-def get_class_session(db: Database, pack: PackContents, session_id: int) -> ClassSession:
+def get_class_session(db: Database, pack: PackContents | None, session_id: int) -> ClassSession:
+    """Students are named from `pack`; without one, they have only their ids."""
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM class_sessions WHERE id = ?", (session_id,)).fetchone()
         if row is None:
@@ -257,7 +258,10 @@ def get_class_session(db: Database, pack: PackContents, session_id: int) -> Clas
             "SELECT student_ids FROM uncertain_matches WHERE class_session_id = ?", (session_id,)
         ).fetchone()
     students = tuple(
-        sorted((_expected(m, pack.students.get(m["student_id"])) for m in marks), key=_order)
+        sorted(
+            (_expected(m, pack.students.get(m["student_id"]) if pack else None) for m in marks),
+            key=_order,
+        )
     )
     uncertain = json.loads(waiting["student_ids"]) if waiting else []
     return ClassSession(

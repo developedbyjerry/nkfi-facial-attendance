@@ -19,6 +19,11 @@ from nkfi_attendance.machine import service as machine
 
 _bearer = HTTPBearer(auto_error=False)
 
+KEY_UNREADABLE = (
+    "Windows won't unlock this laptop's Device Key for this Windows account. Ask the HOD to"
+    " register the laptop again, then install the new Device Key"
+)
+
 
 def get_clock(request: Request) -> Clock:
     return request.app.state.clock
@@ -66,11 +71,7 @@ def loaded_pack(
             409, "Load this laptop's Capture Pack first, then open a Class Session"
         ) from None
     except devices.KeyUnreadable:
-        raise HTTPException(
-            409,
-            "Windows won't unlock this laptop's Device Key for this Windows account. Ask the"
-            " HOD to register the laptop again, then install the new Device Key",
-        ) from None
+        raise HTTPException(409, KEY_UNREADABLE) from None
 
 
 def get_access(

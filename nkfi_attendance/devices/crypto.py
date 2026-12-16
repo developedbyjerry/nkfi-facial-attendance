@@ -75,7 +75,7 @@ def sign(key: bytes, content: bytes) -> str:
 
 
 def signed_by(key: bytes, content: bytes, signature: str) -> bool:
-    return hmac.compare_digest(sign(key, content), signature)
+    return hmac.compare_digest(sign(key, content).encode(), signature.encode())
 
 
 def seal(key: bytes, plaintext: bytes, header: bytes) -> tuple[bytes, bytes]:

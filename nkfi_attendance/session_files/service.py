@@ -8,23 +8,21 @@ signed with an HMAC from the Device Key (ADR-0003).
 
 On the Central PC, the HOD imports it: the signature must check out against a Capture Device
 registered in their Department and not revoked. The Class Session's own identity makes a
-second import of it change nothing. Suspicious timing is flagged, never refused (ADR-0001):
-the HOD judges a clock reset after a power cut apart from back-dating.
+second import of it change nothing. Suspicious timing is a Timing Flag, never a refusal
+(ADR-0001): the HOD judges a clock reset after a power cut apart from back-dating.
 """
 
 from __future__ import annotations
 
-import binascii
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Literal
+from datetime import datetime, timedelta
+from typing import Any, Literal, get_args
 
 from nkfi_attendance.class_sessions import service as class_sessions
-from nkfi_attendance.class_sessions.service import Method, Status
+from nkfi_attendance.class_sessions.service import ClockReading, Method, Status
 from nkfi_attendance.db.database import Database
-from nkfi_attendance.devices import crypto
 from nkfi_attendance.devices import service as devices
 from nkfi_attendance.devices.keystore import KeyStore
 from nkfi_attendance.devices.service import CaptureDevice
@@ -32,6 +30,10 @@ from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Lecturer, Student
 
 FORMAT = "nkfi-session-file/1"
+
+# A laptop's clock this far ahead of the Central PC's is drift, not a Class Session dated
+# after its import.
+CLOCK_DRIFT = timedelta(minutes=5)
 
 
 class StillOpen(Exception):
@@ -61,6 +63,26 @@ class NotInRecords(Exception):
     the Central PC's records don't have for this Department."""
 
 
+class ImportedElsewhere(Exception):
+    """Another Department already imported this Class Session, from a laptop since
+    registered to this one."""
+
+
+Reading = ClockReading | Literal["saved"]
+TimingFlag = Literal["clock_went_back", "dated_after_import"]
+
+
+@dataclass(frozen=True)
+class ClosedOnDevice:
+    """A Class Session a Session File says was closed on its laptop."""
+
+    uid: str
+    course_code: str
+    course_title: str
+    opened_at: datetime
+    closed_at: datetime
+
+
 # --- On the Capture Device ----------------------------------------------------------------
 
 
@@ -70,27 +92,19 @@ class SavedFile:
     content: bytes
 
 
-def save(
-    db: Database,
-    store: KeyStore,
-    pack: devices.PackContents,
-    session_id: int,
-    now: datetime,
-) -> SavedFile:
+def save(db: Database, store: KeyStore, session_id: int, now: datetime) -> SavedFile:
     """The Session File of a closed Class Session on this laptop, signed with its Device
-    Key. Raise class_sessions.NotFound, StillOpen, devices.NoDeviceKey or KeyUnreadable."""
-    session = class_sessions.get_class_session(db, pack, session_id)
+    Key. Raise class_sessions.NotFound, StillOpen, devices.NoDeviceKey or KeyUnreadable.
+    It needs no Capture Pack: a laptop registered again, which drops its pack, can still
+    hand over the Class Sessions it closed before."""
+    session = class_sessions.get_class_session(db, None, session_id)
     if session.closed_at is None:
         raise StillOpen
-    device_id, key = devices.signing_key(db, store)
-    readings = class_sessions.clock_readings(db, session_id)
-    marks = sorted(
-        (s for s in session.students if s.status is not None and s.marked_at is not None),
-        key=lambda s: s.id,
-    )
+    readings: list[tuple[Reading, datetime]] = [*class_sessions.clock_readings(db, session_id)]
+    readings.append(("saved", now))
     body: dict[str, Any] = {
         "format": FORMAT,
-        "capture_device_id": device_id,
+        "capture_device_id": devices.this_device_id(db),
         "class_session": {
             "uid": session.uid,
             "semester": {"id": session.semester_id, "name": session.semester_name},
@@ -111,11 +125,10 @@ def save(
                     "method": s.method,
                     "reason": s.manual_reason,
                 }
-                for s in marks
-                if s.marked_at is not None
+                for s in sorted(session.students, key=lambda s: s.id)
+                if s.status is not None and s.marked_at is not None
             ],
-            "clock_readings": [{"reading": r, "at": at.isoformat()} for r, at in readings]
-            + [{"reading": "saved", "at": now.isoformat()}],
+            "clock_readings": readings_json(readings),
         },
         "closed_on_this_device": [
             {
@@ -128,16 +141,43 @@ def save(
             for c in class_sessions.closed_class_sessions(db)
         ],
     }
-    signature = crypto.sign(key, _canonical(body))
+    signature = devices.sign_session_file(db, store, _canonical(body))
     content = json.dumps({**body, "signature": signature}, indent=1).encode()
     local = session.opened_at.astimezone()
     code = session.course_code.replace(" ", "")
     return SavedFile(f"{code}-{local:%Y-%m-%d-%H%M}.nkfisession", content)
 
 
+def readings_json(readings: list[tuple[Reading, datetime]]) -> list[dict[str, str]]:
+    """Clock readings, as a Session File and the API both write them."""
+    return [{"reading": reading, "at": at.isoformat()} for reading, at in readings]
+
+
 # --- On the Central PC --------------------------------------------------------------------
 
-TimingFlag = Literal["clock_went_back", "dated_after_import"]
+
+@dataclass(frozen=True)
+class FileMark:
+    student_id: int
+    status: Status
+    marked_at: datetime
+    method: Method | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class FileClassSession:
+    """The Class Session a Session File holds, as the laptop wrote it."""
+
+    uid: str
+    semester_id: int
+    course_id: int
+    lecturer_id: int
+    opened_at: datetime
+    closed_at: datetime
+    outside_timetable: bool
+    marks: tuple[FileMark, ...]
+    readings: tuple[tuple[Reading, datetime], ...]
 
 
 @dataclass(frozen=True)
@@ -160,7 +200,7 @@ class ImportedClassSession:
     closed_at: datetime
     outside_timetable: bool
     imported_at: datetime
-    clock_readings: tuple[tuple[str, datetime], ...]
+    clock_readings: tuple[tuple[Reading, datetime], ...]
     timing_flags: tuple[TimingFlag, ...]
     marks: tuple[ImportedMark, ...]
 
@@ -192,134 +232,172 @@ def import_file(db: Database, department: str, content: bytes, now: datetime) ->
     except (ValueError, KeyError, TypeError):
         raise NotASessionFile from None
     try:
-        device, key = devices.session_file_key(db, department, device_id)
+        device = devices.check_session_file(
+            db, department, device_id, _canonical(envelope), signature
+        )
     except directory.NotFound:
         raise UnknownDevice from None
-    if not crypto.signed_by(key, _canonical(envelope), signature):
-        raise Altered
+    except devices.BadSignature:
+        raise Altered from None
     if device.revoked_at is not None:
         raise Revoked(device, device.revoked_at)
     try:
-        uid, row = _session_row(envelope["class_session"])
-        ledger = [_ledger_row(c) for c in envelope["closed_on_this_device"]]
-    except (ValueError, KeyError, TypeError, binascii.Error):
+        session = _file_class_session(envelope["class_session"])
+        closed = [_closed_on_device(c) for c in envelope["closed_on_this_device"]]
+    except (ValueError, KeyError, TypeError):
         raise NotASessionFile from None  # signed, so written by a laptop of another version
 
     with db.connect() as conn:
         known = conn.execute(
-            "SELECT id FROM central_class_sessions WHERE uid = ?", (uid,)
+            "SELECT id, department FROM central_class_sessions WHERE uid = ?", (session.uid,)
         ).fetchone()
+    if known is not None and known["department"] != department:
+        raise ImportedElsewhere
+    if known is None:
+        _check_in_records(db, department, session)
+    with db.connect() as conn:
+        if known is None:
+            flags = _timing_flags(session, closed, now)
+            session_id = _insert(conn, department, device, session, flags, now)
+        else:
+            session_id: int = known["id"]
+        # What the file says the laptop has closed so far: news even in a file whose Class
+        # Session was imported before, if the laptop saved it again later.
         conn.executemany(
             "INSERT OR IGNORE INTO closed_on_devices (capture_device_id, uid, course_code,"
             " course_title, opened_at, closed_at) VALUES (?, ?, ?, ?, ?, ?)",
-            [(device.id, *entry) for entry in ledger],
+            [
+                (
+                    device.id,
+                    c.uid,
+                    c.course_code,
+                    c.course_title,
+                    c.opened_at.isoformat(),
+                    c.closed_at.isoformat(),
+                )
+                for c in closed
+            ],
         )
-    if known is not None:
-        return Imported(get_imported(db, department, known["id"]), already_imported=True)
-
-    _check_in_records(db, department, row)
-    readings: list[tuple[str, datetime]] = row["clock_readings"]
-    flags = _timing_flags(readings, ledger, uid, now)
-    with db.connect() as conn:
-        session_id: int = conn.execute(
-            "INSERT INTO central_class_sessions (uid, department, capture_device_id,"
-            " semester_id, course_id, lecturer_id, opened_at, closed_at, outside_timetable,"
-            " clock_readings, imported_at, clock_went_back, dated_after_import)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-            (
-                uid,
-                department,
-                device.id,
-                row["semester_id"],
-                row["course_id"],
-                row["lecturer_id"],
-                row["opened_at"].isoformat(),
-                row["closed_at"].isoformat(),
-                row["outside_timetable"],
-                json.dumps([{"reading": r, "at": at.isoformat()} for r, at in readings]),
-                now.isoformat(),
-                "clock_went_back" in flags,
-                "dated_after_import" in flags,
-            ),
-        ).fetchone()["id"]
-        conn.executemany(
-            "INSERT INTO central_attendance_marks (class_session_id, student_id, status,"
-            " marked_at, method, manual_reason) VALUES (?, ?, ?, ?, ?, ?)",
-            [(session_id, *mark) for mark in row["marks"]],
-        )
-    return Imported(get_imported(db, department, session_id), already_imported=False)
+    return Imported(get_imported(db, department, session_id), already_imported=known is not None)
 
 
-def _session_row(fields: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _insert(
+    conn: sqlite3.Connection,
+    department: str,
+    device: CaptureDevice,
+    session: FileClassSession,
+    flags: tuple[TimingFlag, ...],
+    now: datetime,
+) -> int:
+    session_id: int = conn.execute(
+        "INSERT INTO central_class_sessions (uid, department, capture_device_id, semester_id,"
+        " course_id, lecturer_id, opened_at, closed_at, outside_timetable, clock_readings,"
+        " imported_at, clock_went_back, dated_after_import)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        (
+            session.uid,
+            department,
+            device.id,
+            session.semester_id,
+            session.course_id,
+            session.lecturer_id,
+            session.opened_at.isoformat(),
+            session.closed_at.isoformat(),
+            session.outside_timetable,
+            json.dumps(readings_json(list(session.readings))),
+            now.isoformat(),
+            "clock_went_back" in flags,
+            "dated_after_import" in flags,
+        ),
+    ).fetchone()["id"]
+    conn.executemany(
+        "INSERT INTO central_attendance_marks (class_session_id, student_id, status,"
+        " marked_at, method, manual_reason) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (session_id, m.student_id, m.status, m.marked_at.isoformat(), m.method, m.reason)
+            for m in session.marks
+        ],
+    )
+    return session_id
+
+
+def _file_class_session(fields: dict[str, Any]) -> FileClassSession:
     uid = fields["uid"]
     if not isinstance(uid, str) or not uid:
         raise ValueError("no identity")
-    marks = []
-    for m in fields["marks"]:
-        if m["status"] not in ("present", "absent") or m["method"] not in (
-            None,
-            "matched",
-            "confirmed",
-            "manual",
-        ):
-            raise ValueError("unknown mark")
-        marked_at = datetime.fromisoformat(m["marked_at"]).isoformat()
-        reason = m["reason"] if isinstance(m["reason"], str) else None
-        marks.append((int(m["student_id"]), m["status"], marked_at, m["method"], reason))
-    return uid, {
-        "semester_id": int(fields["semester"]["id"]),
-        "course_id": int(fields["course"]["id"]),
-        "lecturer_id": int(fields["lecturer"]["id"]),
-        "opened_at": datetime.fromisoformat(fields["opened_at"]),
-        "closed_at": datetime.fromisoformat(fields["closed_at"]),
-        "outside_timetable": bool(fields["outside_timetable"]),
-        "marks": marks,
-        "clock_readings": [
-            (str(r["reading"]), datetime.fromisoformat(r["at"])) for r in fields["clock_readings"]
-        ],
-    }
-
-
-def _ledger_row(entry: dict[str, Any]) -> tuple[str, str, str, str, str]:
-    return (
-        str(entry["uid"]),
-        str(entry["course_code"]),
-        str(entry["course_title"]),
-        datetime.fromisoformat(entry["opened_at"]).isoformat(),
-        datetime.fromisoformat(entry["closed_at"]).isoformat(),
+    return FileClassSession(
+        uid,
+        int(fields["semester"]["id"]),
+        int(fields["course"]["id"]),
+        int(fields["lecturer"]["id"]),
+        datetime.fromisoformat(fields["opened_at"]),
+        datetime.fromisoformat(fields["closed_at"]),
+        bool(fields["outside_timetable"]),
+        tuple(_file_mark(m) for m in fields["marks"]),
+        tuple(
+            (_one_of(r["reading"], Reading), datetime.fromisoformat(r["at"]))
+            for r in fields["clock_readings"]
+        ),
     )
 
 
-def _check_in_records(db: Database, department: str, row: dict[str, Any]) -> None:
+def _file_mark(fields: dict[str, Any]) -> FileMark:
+    method = fields["method"]
+    return FileMark(
+        int(fields["student_id"]),
+        _one_of(fields["status"], Status),
+        datetime.fromisoformat(fields["marked_at"]),
+        None if method is None else _one_of(method, Method),
+        fields["reason"] if isinstance(fields["reason"], str) else None,
+    )
+
+
+def _one_of(value: object, literal: Any) -> Any:
+    """`value`, if it is one of the strings the Literal type `literal` allows."""
+    allowed = {a for arg in get_args(literal) for a in (get_args(arg) or (arg,))}
+    if value not in allowed:
+        raise ValueError(f"unknown value {value!r}")
+    return value
+
+
+def _closed_on_device(fields: dict[str, Any]) -> ClosedOnDevice:
+    return ClosedOnDevice(
+        str(fields["uid"]),
+        str(fields["course_code"]),
+        str(fields["course_title"]),
+        datetime.fromisoformat(fields["opened_at"]),
+        datetime.fromisoformat(fields["closed_at"]),
+    )
+
+
+def _check_in_records(db: Database, department: str, session: FileClassSession) -> None:
     try:
         with db.connect() as conn:
-            directory.check_semester_course(conn, department, row["semester_id"], row["course_id"])
-        directory.own_lecturer(db, department, row["lecturer_id"])
-        for mark in row["marks"]:
-            directory.get_student(db, mark[0])
+            directory.check_semester_course(
+                conn, department, session.semester_id, session.course_id
+            )
+        directory.own_lecturer(db, department, session.lecturer_id)
+        for mark in session.marks:
+            directory.get_student(db, mark.student_id)
     except directory.NotFound:
         raise NotInRecords from None
 
 
 def _timing_flags(
-    readings: list[tuple[str, datetime]],
-    ledger: list[tuple[str, str, str, str, str]],
-    uid: str,
-    now: datetime,
+    session: FileClassSession, closed: list[ClosedOnDevice], now: datetime
 ) -> tuple[TimingFlag, ...]:
     """The laptop's clock went back: a reading earlier than the one before it, or this Class
     Session opened before the laptop's previous one closed. Dated after its import: a
-    reading later than the Central PC's clock now."""
-    times = [at for _, at in readings]
+    reading later than the Central PC's clock now, beyond CLOCK_DRIFT."""
+    times = [at for _, at in session.readings]
     went_back = any(later < earlier for earlier, later in zip(times, times[1:], strict=False))
-    position = next((i for i, entry in enumerate(ledger) if entry[0] == uid), None)
-    if position and times:
-        previous_closed = datetime.fromisoformat(ledger[position - 1][4])
-        went_back = went_back or times[0] < previous_closed
+    position = next((i for i, c in enumerate(closed) if c.uid == session.uid), None)
+    if position is not None and position > 0:
+        went_back = went_back or session.opened_at < closed[position - 1].closed_at
     flags: list[TimingFlag] = []
     if went_back:
         flags.append("clock_went_back")
-    if any(at > now for at in times):
+    if any(at > now + CLOCK_DRIFT for at in times):
         flags.append("dated_after_import")
     return tuple(flags)
 
@@ -335,27 +413,25 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
         marks = conn.execute(
             "SELECT * FROM central_attendance_marks WHERE class_session_id = ?", (session_id,)
         ).fetchall()
-    semester = next(
-        s for s in directory.list_semesters(db, department) if s.id == row["semester_id"]
-    )
-    course = next(c for c in directory.list_courses(db, department) if c.id == row["course_id"])
-    device = next(
-        d for d in devices.list_devices(db, department) if d.id == row["capture_device_id"]
-    )
-    flags: list[TimingFlag] = []
-    if row["clock_went_back"]:
-        flags.append("clock_went_back")
-    if row["dated_after_import"]:
-        flags.append("dated_after_import")
-    imported_marks = sorted(
-        (_mark(db, m) for m in marks), key=lambda m: (m.student.matric_number, m.student.id)
-    )
+    semesters = {s.id: s for s in directory.list_semesters(db, department)}
+    courses = {c.id: c for c in directory.list_courses(db, department)}
+    capture_devices = {d.id: d for d in devices.list_devices(db, department)}
+    imported_marks = [
+        ImportedMark(
+            directory.get_student(db, m["student_id"]),
+            m["status"],
+            datetime.fromisoformat(m["marked_at"]),
+            m["method"],
+            m["manual_reason"],
+        )
+        for m in marks
+    ]
     return ImportedClassSession(
         row["id"],
-        semester,
-        course,
+        semesters[row["semester_id"]],
+        courses[row["course_id"]],
         directory.own_lecturer(db, department, row["lecturer_id"]),
-        device,
+        capture_devices[row["capture_device_id"]],
         datetime.fromisoformat(row["opened_at"]),
         datetime.fromisoformat(row["closed_at"]),
         bool(row["outside_timetable"]),
@@ -364,64 +440,58 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
             (r["reading"], datetime.fromisoformat(r["at"]))
             for r in json.loads(row["clock_readings"])
         ),
-        tuple(flags),
-        tuple(imported_marks),
+        # Each Timing Flag is a column of its own.
+        tuple(flag for flag in get_args(TimingFlag) if row[flag]),
+        tuple(sorted(imported_marks, key=lambda m: (m.student.matric_number, m.student.id))),
     )
 
 
 @dataclass(frozen=True)
-class AwaitedClassSession:
-    course_code: str
-    course_title: str
-    opened_at: datetime
-    closed_at: datetime
-
-
-@dataclass(frozen=True)
-class Awaited:
-    """A Capture Device's Class Sessions it has closed but whose Session Files aren't
-    imported, as far as the Session Files it has handed over say."""
+class Handover:
+    """Where a Capture Device stands with its Session Files: when one was last imported,
+    and the Class Sessions it has closed whose files haven't been, as far as the Session
+    Files it has handed over say."""
 
     capture_device: CaptureDevice
-    class_sessions: tuple[AwaitedClassSession, ...]
+    last_imported_at: datetime | None
+    not_handed_over: tuple[ClosedOnDevice, ...]
 
 
-def awaited(db: Database, department: str) -> list[Awaited]:
-    found: list[Awaited] = []
+def handovers(db: Database, department: str) -> list[Handover]:
+    """Every Capture Device of the Department not revoked: revoked ones hand nothing over."""
+    found: list[Handover] = []
     for device in devices.list_devices(db, department):
+        if device.revoked_at is not None:
+            continue
         with db.connect() as conn:
+            last = conn.execute(
+                "SELECT max(imported_at) AS at FROM central_class_sessions"
+                " WHERE capture_device_id = ?",
+                (device.id,),
+            ).fetchone()["at"]
             rows = conn.execute(
                 "SELECT * FROM closed_on_devices d WHERE capture_device_id = ? AND NOT EXISTS"
                 " (SELECT 1 FROM central_class_sessions c WHERE c.uid = d.uid)"
                 " ORDER BY opened_at",
                 (device.id,),
             ).fetchall()
-        if rows:
-            found.append(
-                Awaited(
-                    device,
-                    tuple(
-                        AwaitedClassSession(
-                            r["course_code"],
-                            r["course_title"],
-                            datetime.fromisoformat(r["opened_at"]),
-                            datetime.fromisoformat(r["closed_at"]),
-                        )
-                        for r in rows
-                    ),
-                )
+        found.append(
+            Handover(
+                device,
+                datetime.fromisoformat(last) if last else None,
+                tuple(
+                    ClosedOnDevice(
+                        r["uid"],
+                        r["course_code"],
+                        r["course_title"],
+                        datetime.fromisoformat(r["opened_at"]),
+                        datetime.fromisoformat(r["closed_at"]),
+                    )
+                    for r in rows
+                ),
             )
+        )
     return found
-
-
-def _mark(db: Database, row: sqlite3.Row) -> ImportedMark:
-    return ImportedMark(
-        directory.get_student(db, row["student_id"]),
-        row["status"],
-        datetime.fromisoformat(row["marked_at"]),
-        row["method"],
-        row["manual_reason"],
-    )
 
 
 def _canonical(fields: dict[str, Any]) -> bytes:

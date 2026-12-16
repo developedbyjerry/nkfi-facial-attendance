@@ -5,20 +5,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from nkfi_attendance.class_sessions import service as class_sessions
-from nkfi_attendance.class_sessions.routes import course_json
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import (
+    KEY_UNREADABLE,
     current_department,
     get_clock,
     get_db,
     get_key_store,
-    loaded_pack,
     require_capture_device,
 )
 from nkfi_attendance.devices import service as devices
 from nkfi_attendance.devices.keystore import KeyStore
-from nkfi_attendance.devices.service import PackContents
+from nkfi_attendance.devices.service import CaptureDevice
 from nkfi_attendance.session_files import service
 
 router = APIRouter(prefix="/api", tags=["session files"])
@@ -28,10 +27,6 @@ ClockDep = Annotated[Clock, Depends(get_clock)]
 HodDepartment = Annotated[str, Depends(current_department)]
 
 MAX_SESSION_FILE = 4 * 1024 * 1024
-KEY_UNREADABLE = (
-    "Windows won't unlock this laptop's Device Key for this Windows account. Ask the HOD to"
-    " register the laptop again, then install the new Device Key"
-)
 
 
 # --- On the Capture Device ----------------------------------------------------------------
@@ -43,12 +38,11 @@ KEY_UNREADABLE = (
 def save_session_file(
     session_id: int,
     db: Db,
-    pack: Annotated[PackContents, Depends(loaded_pack)],
     store: Annotated[KeyStore, Depends(get_key_store)],
     clock: ClockDep,
 ):
     try:
-        saved = service.save(db, store, pack, session_id, clock.now())
+        saved = service.save(db, store, session_id, clock.now())
     except class_sessions.NotFound:
         raise HTTPException(404, "There's no such Class Session on this laptop") from None
     except service.StillOpen:
@@ -69,18 +63,21 @@ def save_session_file(
 # --- On the Central PC --------------------------------------------------------------------
 
 
+def device_json(device: CaptureDevice) -> dict[str, object]:
+    return {"id": device.id, "name": device.name}
+
+
 def imported_json(session: service.ImportedClassSession) -> dict[str, object]:
     return {
         "id": session.id,
-        **course_json(
-            session.semester.id,
-            session.semester.name,
-            session.course.id,
-            session.course.code,
-            session.course.title,
-        ),
+        "semester": {"id": session.semester.id, "name": session.semester.name},
+        "course": {
+            "id": session.course.id,
+            "code": session.course.code,
+            "title": session.course.title,
+        },
         "lecturer": {"id": session.lecturer.id, "name": session.lecturer.name},
-        "capture_device": {"id": session.capture_device.id, "name": session.capture_device.name},
+        "capture_device": device_json(session.capture_device),
         "opened_at": session.opened_at.isoformat(),
         "closed_at": session.closed_at.isoformat(),
         "outside_timetable": session.outside_timetable,
@@ -101,34 +98,34 @@ def imported_json(session: service.ImportedClassSession) -> dict[str, object]:
             }
             for m in session.marks
         ],
-        "clock_readings": [
-            {"reading": reading, "at": at.isoformat()} for reading, at in session.clock_readings
-        ],
+        "clock_readings": service.readings_json(list(session.clock_readings)),
         "timing_flags": list(session.timing_flags),
     }
 
 
-@router.get("/session-files/awaited")
-def awaited(department: HodDepartment, db: Db):
-    """Class Sessions closed on the Department's Capture Devices whose Session Files haven't
-    been imported, known from the Session Files each device has handed over so far."""
+@router.get("/session-files/handovers")
+def handovers(department: HodDepartment, db: Db):
+    """Each of the Department's Capture Devices not revoked: when a Session File from it was
+    last imported, and its closed Class Sessions not imported yet, as far as the Session
+    Files it has handed over say."""
     return [
         {
-            "capture_device": {"id": a.capture_device.id, "name": a.capture_device.name},
+            "capture_device": device_json(h.capture_device),
             "lecturer": {
-                "id": a.capture_device.lecturer.id,
-                "name": a.capture_device.lecturer.name,
+                "id": h.capture_device.lecturer.id,
+                "name": h.capture_device.lecturer.name,
             },
+            "last_imported_at": h.last_imported_at.isoformat() if h.last_imported_at else None,
             "class_sessions": [
                 {
                     "course": {"code": c.course_code, "title": c.course_title},
                     "opened_at": c.opened_at.isoformat(),
                     "closed_at": c.closed_at.isoformat(),
                 }
-                for c in a.class_sessions
+                for c in h.not_handed_over
             ],
         }
-        for a in service.awaited(db, department)
+        for h in service.handovers(db, department)
     ]
 
 
@@ -165,8 +162,8 @@ async def import_session_file(
         raise HTTPException(
             422,
             f"This Session File comes from {error.device.name}, revoked on"
-            f" {error.revoked_at:%d %B %Y}, so it can't be imported. If the lecture really"
-            " happened, enter it as a Paper Class Session",
+            f" {error.revoked_at:%d %B %Y}, so it can't be imported. If the laptop is back in"
+            " safe hands, register it again, then ask the Lecturer to save the file again",
         ) from None
     except service.NotInRecords:
         raise HTTPException(
@@ -174,6 +171,12 @@ async def import_session_file(
             "This Session File names a Course, Semester, Lecturer or Student your"
             " Department's records don't have, so it can't be imported. Check the Semester's"
             " Courses, then ask the Lecturer to save it again",
+        ) from None
+    except service.ImportedElsewhere:
+        raise HTTPException(
+            409,
+            "This Class Session was already imported by another Department, from before the"
+            " laptop was registered to yours. Nothing has changed",
         ) from None
     response.status_code = 200 if result.already_imported else 201
     return {

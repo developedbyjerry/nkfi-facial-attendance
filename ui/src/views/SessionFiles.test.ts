@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AwaitedHandover, ImportedClassSession } from "../lib/api";
+import type { Handover, ImportedClassSession } from "../lib/api";
 import SessionFiles from "./SessionFiles.svelte";
 
 const OKAFOR = { id: 1, name: "Dr Chinedu Okafor" };
@@ -39,10 +39,18 @@ const IMPORTED: ImportedClassSession = {
   timing_flags: ["clock_went_back"],
 };
 
-const AWAITED: AwaitedHandover[] = [
+const BELLOS_LAPTOP: Handover = {
+  capture_device: { id: 3, name: "Mrs Bello's laptop" },
+  lecturer: { id: 4, name: "Mrs Amina Bello" },
+  last_imported_at: null,
+  class_sessions: [],
+};
+
+const AWAITED: Handover[] = [
   {
     capture_device: LAPTOP,
     lecturer: OKAFOR,
+    last_imported_at: "2027-01-13T10:00:00+00:00",
     class_sessions: [
       {
         course: { code: "COM 112", title: "Programming" },
@@ -67,7 +75,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("SessionFiles", () => {
   it("imports a Session File and shows its marks, with any timing flag", async () => {
     const fetchMock = centralPcAnswers(
-      [200, []],
+      [200, [BELLOS_LAPTOP]],
       [201, { class_session: IMPORTED, already_imported: false }],
       [200, AWAITED],
     );
@@ -89,16 +97,22 @@ describe("SessionFiles", () => {
   });
 
   it("lists Class Sessions closed on laptops but not imported yet", async () => {
-    centralPcAnswers([200, AWAITED]);
+    centralPcAnswers([200, [...AWAITED, BELLOS_LAPTOP]]);
     render(SessionFiles, { onBack: vi.fn() });
 
     const line = (await screen.findByText(/COM 112/)).closest("li");
-    expect(line?.textContent).toMatch(/Dr Chinedu Okafor on Dr Okafor's laptop/);
+    expect(line?.textContent).toMatch(/Not handed over yet/);
     expect(line?.textContent).toMatch(/Closed 12 Jan 2027, 10:30/);
+    expect(screen.getByText("Dr Okafor's laptop").closest("li")?.textContent).toMatch(
+      /Last in 13 Jan 2027, 11:00/,
+    );
+    expect(screen.getByText("Mrs Bello's laptop").closest("li")?.textContent).toMatch(
+      /Nothing handed over yet/,
+    );
   });
 
   it("says when every Class Session heard of is imported", async () => {
-    centralPcAnswers([200, []]);
+    centralPcAnswers([200, [BELLOS_LAPTOP]]);
     render(SessionFiles, { onBack: vi.fn() });
 
     expect(

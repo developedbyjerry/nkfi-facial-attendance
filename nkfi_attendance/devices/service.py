@@ -243,13 +243,21 @@ def _pack_body(
     }
 
 
-def session_file_key(db: Database, department: str, device_id: int) -> tuple[CaptureDevice, bytes]:
-    """One of the Department's Capture Devices, and the key its Session Files are signed
-    with. Raise directory.NotFound for any other device."""
+class BadSignature(Exception):
+    """Not signed by the Capture Device's key: changed after it was signed."""
+
+
+def check_session_file(
+    db: Database, department: str, device_id: int, content: bytes, signature: str
+) -> CaptureDevice:
+    """The Department's Capture Device whose Device Key signed `content`. Raise
+    directory.NotFound for a device not in the Department's Device Registry, BadSignature
+    when the signature doesn't match. Revoked or not is the caller's to judge."""
     with db.connect() as conn:
         row = _own_device(conn, department, device_id)
-    device = _device(row, directory.own_lecturer(db, department, row["lecturer_id"]))
-    return device, crypto.session_file_key(row["device_key"])
+    if not crypto.signed_by(crypto.session_file_key(row["device_key"]), content, signature):
+        raise BadSignature
+    return _device(row, directory.own_lecturer(db, department, row["lecturer_id"]))
 
 
 def _own_device(conn: sqlite3.Connection, department: str, device_id: int) -> sqlite3.Row:
@@ -368,17 +376,26 @@ def this_device(db: Database) -> ThisDevice | None:
     )
 
 
-def signing_key(db: Database, store: KeyStore) -> tuple[int, bytes]:
-    """This laptop's Capture Device id and the key it signs Session Files with."""
+def this_device_id(db: Database) -> int:
+    """Raise NoDeviceKey until the Device Key is installed."""
     with db.connect() as conn:
-        me = conn.execute("SELECT device_id, sealed_key FROM this_device").fetchone()
+        me = conn.execute("SELECT device_id FROM this_device").fetchone()
+    if me is None:
+        raise NoDeviceKey
+    return me["device_id"]
+
+
+def sign_session_file(db: Database, store: KeyStore, content: bytes) -> str:
+    """Sign a Session File's content with this laptop's Device Key."""
+    with db.connect() as conn:
+        me = conn.execute("SELECT sealed_key FROM this_device").fetchone()
     if me is None:
         raise NoDeviceKey
     try:
         device_key = store.unprotect(me["sealed_key"])
     except OSError:
         raise KeyUnreadable from None
-    return me["device_id"], crypto.session_file_key(device_key)
+    return crypto.sign(crypto.session_file_key(device_key), content)
 
 
 def load_pack(db: Database, store: KeyStore, pack: bytes, now: datetime) -> PackSummary:

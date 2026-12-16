@@ -522,10 +522,14 @@ export type ImportResult = { class_session: ImportedClassSession; already_import
 export const importSessionFile = (file: Blob) =>
   api<ImportResult>("POST", "/api/session-files", new FileBody(file));
 
-/** A Capture Device's Class Sessions closed but not imported, as its Session Files tell. */
-export type AwaitedHandover = {
+/**
+ * A Capture Device not revoked: when a Session File from it was last imported (null if
+ * never), and its closed Class Sessions not imported yet, as its Session Files tell.
+ */
+export type Handover = {
   capture_device: { id: number; name: string };
   lecturer: Lecturer;
+  last_imported_at: string | null;
   class_sessions: {
     course: { code: string; title: string };
     opened_at: string;
@@ -533,5 +537,4 @@ export type AwaitedHandover = {
   }[];
 };
 
-export const awaitedSessionFiles = () =>
-  api<AwaitedHandover[]>("GET", "/api/session-files/awaited");
+export const listHandovers = () => api<Handover[]>("GET", "/api/session-files/handovers");

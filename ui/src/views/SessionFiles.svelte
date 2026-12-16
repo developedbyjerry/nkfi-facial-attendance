@@ -7,10 +7,10 @@
 
   import FileField from "../components/FileField.svelte";
   import {
-    awaitedSessionFiles,
     errorText,
     importSessionFile,
-    type AwaitedHandover,
+    listHandovers,
+    type Handover,
     type ImportedClassSession,
   } from "../lib/api";
   import { formatDateTime, formatTime } from "../lib/dates";
@@ -19,15 +19,16 @@
 
   let { onBack }: { onBack: () => void } = $props();
 
-  let awaited = $state<AwaitedHandover[]>([]);
+  let handovers = $state<Handover[]>([]);
+  const awaited = $derived(handovers.reduce((n, h) => n + h.class_sessions.length, 0));
   let file = $state<File | null>(null);
   let busy = $state(false);
   /** The Class Session the last Session File held. */
   let last = $state<ImportedClassSession | null>(null);
 
   const load = () =>
-    awaitedSessionFiles()
-      .then((a) => (awaited = a))
+    listHandovers()
+      .then((h) => (handovers = h))
       .catch((error: unknown) => say(errorText(error), "error"));
 
   onMount(load);
@@ -112,29 +113,40 @@
   </section>
 {/if}
 
-<h2 class="awaited-heading">Not handed over yet</h2>
+<h2 class="awaited-heading">Laptops' handovers</h2>
 <p class="hint">
-  Each Session File also lists the Class Sessions closed before it on the same laptop, so the ones
-  still to come show here once a later one is imported.
+  Each Session File also lists the Class Sessions closed before it on the same laptop. Those not
+  imported yet show here; a laptop's newest one shows only once it arrives.
 </p>
-{#if awaited.length === 0}
-  <p class="empty">Every Class Session the laptops have told us about is imported.</p>
+{#if handovers.length === 0}
+  <p class="empty">No Capture Devices yet. Register Lecturers' laptops under Capture Devices.</p>
 {:else}
   <ul class="register">
-    {#each awaited as handover (handover.capture_device.id)}
+    {#each handovers as handover (handover.capture_device.id)}
+      <li>
+        <span class="line-name">
+          {handover.capture_device.name}<span class="line-detail">{handover.lecturer.name}</span>
+        </span>
+        <span class="line-note">
+          {handover.last_imported_at
+            ? `Last in ${formatDateTime(handover.last_imported_at)}`
+            : "Nothing handed over yet"}
+        </span>
+      </li>
       {#each handover.class_sessions as session (session.opened_at)}
-        <li>
+        <li class="missing">
           <span class="line-name">
             {session.course.code}
-            {session.course.title}<span class="line-detail">
-              {handover.lecturer.name} on {handover.capture_device.name}
-            </span>
+            {session.course.title}<span class="line-detail">Not handed over yet</span>
           </span>
           <span class="line-note">Closed {formatDateTime(session.closed_at)}</span>
         </li>
       {/each}
     {/each}
   </ul>
+  {#if awaited === 0}
+    <p class="hint">Every Class Session the laptops have told us about is imported.</p>
+  {/if}
 {/if}
 
 <style>
@@ -162,5 +174,14 @@
 
   .awaited-heading {
     margin-top: 2.5rem;
+  }
+
+  /* A Class Session still to come, set in under its laptop. */
+  .missing {
+    padding-left: 1.5rem;
+  }
+
+  .missing .line-detail {
+    color: var(--red);
   }
 </style>
