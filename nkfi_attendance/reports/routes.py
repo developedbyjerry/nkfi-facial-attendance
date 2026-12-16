@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,7 +14,7 @@ from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import current_department, get_clock, get_db, get_sheet_fonts, not_found
 from nkfi_attendance.directory import service as directory
-from nkfi_attendance.reports import excel, pdf, service, sheets
+from nkfi_attendance.reports import service, sheets
 
 router = APIRouter(prefix="/api", tags=["reports"])
 
@@ -107,34 +108,32 @@ def attendance_summary(semester_id: int, department: HodDepartment, db: Db):
 
 # --- Attendance Sheets and Verification Codes (#15) ---------------------------------------------
 
-Format = Literal["xlsx", "pdf"]
-
 
 def _download(
     db: Database,
     department: str,
-    sheet: sheets.Sheet,
-    extension: Format,
+    read: Callable[[], sheets.AttendanceSheet],
+    extension: sheets.Format,
     now: datetime,
     fonts: Path | None,
 ) -> Response:
-    """The sheet as a file, its Verification Code recorded as issued."""
-    issued = service.issue(db, department, sheet.kind, sheet.subject_id, sheet.content(), now)
-    code = issued.verification_code
-    if extension == "xlsx":
-        content, media_type = excel.workbook(sheet, code, now), excel.MEDIA_TYPE
-    else:
-        content, media_type = pdf.document(sheet, code, now, fonts), pdf.MEDIA_TYPE
-    name = re.sub(r'[\\/:*?"<>|]', "-", f"{sheet.file_name}.{extension}")  # none Windows refuses
-    plain = re.sub(r"[^A-Za-z0-9 ._()-]", "-", name)
+    """The Attendance Sheet `read` gives, as a file to save. Its Verification Code goes in a
+    header too, for the screen to tell the HOD."""
+    try:
+        sheet = read()
+    except directory.NotFound:
+        raise not_found() from None
+    exported = sheets.export(db, department, sheet, extension, now, fonts)
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]", "-", exported.name)  # for browsers without filename*
     return Response(
-        content,
-        media_type=media_type,
+        exported.content,
+        media_type=exported.media_type,
         headers={
             "Content-Disposition": (
-                f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+                f'attachment; filename="{plain}";'
+                f" filename*=UTF-8''{quote(exported.name, safe='')}"
             ),
-            "X-Verification-Code": code,
+            "X-Verification-Code": exported.verification_code,
         },
     )
 
@@ -142,35 +141,29 @@ def _download(
 @router.get("/held-class-sessions/{session_id}/sheet.{extension}")
 def class_session_sheet(
     session_id: int,
-    extension: Format,
+    extension: sheets.Format,
     department: HodDepartment,
     db: Db,
     clock: ClockDep,
     fonts: SheetFonts,
 ):
     """A Held Class Session's Attendance Sheet, in Excel or PDF, with its Verification Code."""
-    try:
-        sheet = sheets.class_session_sheet(db, department, session_id)
-    except directory.NotFound:
-        raise not_found() from None
-    return _download(db, department, sheet, extension, clock.now(), fonts)
+    read = lambda: sheets.class_session_sheet(db, department, session_id)  # noqa: E731
+    return _download(db, department, read, extension, clock.now(), fonts)
 
 
 @router.get("/semesters/{semester_id}/attendance-summary/sheet.{extension}")
 def semester_summary_sheet(
     semester_id: int,
-    extension: Format,
+    extension: sheets.Format,
     department: HodDepartment,
     db: Db,
     clock: ClockDep,
     fonts: SheetFonts,
 ):
     """The Semester summary's Attendance Sheet, in Excel or PDF, with its Verification Code."""
-    try:
-        sheet = sheets.semester_sheet(db, department, semester_id)
-    except directory.NotFound:
-        raise not_found() from None
-    return _download(db, department, sheet, extension, clock.now(), fonts)
+    read = lambda: sheets.semester_sheet(db, department, semester_id)  # noqa: E731
+    return _download(db, department, read, extension, clock.now(), fonts)
 
 
 UNKNOWN_CODE = (

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import io
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from nkfi_attendance.reports.sheets import Sheet, day, time_of_day
+if TYPE_CHECKING:
+    from nkfi_attendance.reports.sheets import AttendanceSheet
 
 MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -22,7 +24,7 @@ _HEADER_FILL = PatternFill("solid", fgColor="E6E9F2")
 _MAX_WIDTH = 60
 
 
-def workbook(sheet: Sheet, code: str, exported_at: datetime) -> bytes:
+def workbook(sheet: AttendanceSheet, code: str, exported_at: datetime) -> bytes:
     book = Workbook()
     ws = book.create_sheet("Attendance")
     book.remove(book.worksheets[0])  # the empty one a new Workbook starts with
@@ -30,11 +32,7 @@ def workbook(sheet: Sheet, code: str, exported_at: datetime) -> bytes:
     ws.append([sheet.title])
     ws.cell(ws.max_row, 1).font = _TITLE
     ws.append([])
-    for label, value in (
-        *sheet.details,
-        ("Verification Code", code),
-        ("Exported", f"{day(exported_at)} {time_of_day(exported_at)}"),
-    ):
+    for label, value in sheet.printed_details(code, exported_at):
         ws.append([label, value])
         ws.cell(ws.max_row, 1).font = _BOLD
     for table in sheet.tables:
@@ -50,13 +48,13 @@ def workbook(sheet: Sheet, code: str, exported_at: datetime) -> bytes:
     _fit_columns(sheet, ws)
     footer = ws.oddFooter
     if footer is not None:
-        footer.center.text = f"Verification Code {code}. Check it on the NKFI Central PC."
+        footer.center.text = sheet.footer(code)
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
 
 
-def _fit_columns(sheet: Sheet, ws: Worksheet) -> None:
+def _fit_columns(sheet: AttendanceSheet, ws: Worksheet) -> None:
     widths: dict[int, int] = {}
     lines = [list(d) for d in sheet.details] + [
         list(r) for t in sheet.tables for r in (t.columns, *t.rows)

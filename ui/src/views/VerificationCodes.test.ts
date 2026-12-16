@@ -65,6 +65,15 @@ describe("VerificationCodes", () => {
     expect(screen.queryByText(/BH29P-ERWXS matches the record/)).toBeNull();
   });
 
+  it("says a Semester summary stops matching once more Class Sessions are held", async () => {
+    centralPcAnswers(200, { ...CHECKED, kind: "semester_summary", matches: false });
+    render(VerificationCodes, { onBack: vi.fn() });
+
+    await check("BH29P-ERWXS");
+
+    expect(await screen.findByText(/more Class Sessions held since/)).toBeTruthy();
+  });
+
   it("says when no sheet was exported with the code", async () => {
     centralPcAnswers(404, {
       detail: "No Attendance Sheet of your Department was exported with that Verification Code.",

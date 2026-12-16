@@ -10,11 +10,13 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 
-from nkfi_attendance.reports.sheets import Sheet, Table, day, time_of_day
+if TYPE_CHECKING:
+    from nkfi_attendance.reports.sheets import AttendanceSheet, Table
 
 MEDIA_TYPE = "application/pdf"
 
@@ -25,9 +27,9 @@ _FAMILY = "NKFI"
 
 
 class _Pdf(FPDF):
-    def __init__(self, code: str, fonts: Path | None) -> None:
+    def __init__(self, footer: str, fonts: Path | None) -> None:
         super().__init__(orientation="portrait", unit="mm", format="A4")
-        self.sheet_code = code
+        self.footer_text = footer
         self.typeface = "helvetica" if fonts is None else self._load_font(fonts)
         self.set_auto_page_break(auto=True, margin=15)
         self.set_margins(12, 12, 12)
@@ -54,15 +56,14 @@ class _Pdf(FPDF):
         self.cell(
             0,
             5,
-            f"Verification Code {self.sheet_code}. Check it on the NKFI Central PC."
-            f"   Page {self.page_no()} of {{nb}}",
+            self.text_of(f"{self.footer_text}   Page {self.page_no()} of {{nb}}"),
             align="C",
         )
 
 
-def document(sheet: Sheet, code: str, exported_at: datetime, fonts: Path | None) -> bytes:
+def document(sheet: AttendanceSheet, code: str, exported_at: datetime, fonts: Path | None) -> bytes:
     """`fonts`: the folder of Windows' fonts, or None for Helvetica."""
-    pdf = _Pdf(code, fonts)
+    pdf = _Pdf(sheet.footer(code), fonts)
     pdf.add_page()
     t = pdf.text_of
     pdf.set_text_color(*_NAVY)
@@ -74,11 +75,7 @@ def document(sheet: Sheet, code: str, exported_at: datetime, fonts: Path | None)
     pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
     pdf.ln(3)
     pdf.set_text_color(0, 0, 0)
-    for label, value in (
-        *sheet.details,
-        ("Verification Code", code),
-        ("Exported", f"{day(exported_at)} {time_of_day(exported_at)}"),
-    ):
+    for label, value in sheet.printed_details(code, exported_at):
         pdf.set_font(pdf.typeface, "B", 10)
         pdf.cell(45, 6, t(label))
         pdf.set_font(pdf.typeface, "", 10)

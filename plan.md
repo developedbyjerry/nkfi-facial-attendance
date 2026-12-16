@@ -119,7 +119,7 @@ Dependency rules:
 | #12 ✅ | Session File handover | `session_files/`, `class_sessions/` (each Class Session's identity), `devices/crypto.py` (the signing key), `views/SessionFiles.svelte` |
 | #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `directory/` (a Department's Students on other Departments' Courses, ADR-0004), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
 | #14 ✅ | Corrections, Void and Paper Class Sessions | `corrections/`, `session_files/` (void and paper state, and the writes corrections asks for), `timetable/` (whether a time is timetabled, shared with `class_sessions/`), `reports/` (voids, paper and Corrections in the summary), `views/ClassSessions.svelte`, `views/HeldClassSession.svelte`, `components/StudentChecklist.svelte` |
-| #15 ✅ | Excel/PDF Attendance Sheets, Verification Codes | `reports/` (`sheets.py` what a sheet says, `excel.py` and `pdf.py` lay it out, codes in `service.py`), `machine/` (the Central PC's secret), `components/SheetDownloads.svelte`, `views/VerificationCodes.svelte` |
+| #15 ✅ | Excel/PDF Attendance Sheets, Verification Codes | `reports/` (`sheets.py` what a sheet says, exporting and checking it; `excel.py` and `pdf.py` lay it out; codes and their SQL in `service.py`), `machine/` (the Central PC's secret), `components/SheetDownloads.svelte`, `views/VerificationCodes.svelte` |
 | #16 | Promotion, Student departure | `directory/` |
 | #17 | Daily USB backup and restore | `backup/` |
 | #18 | Self-contained Windows release | `scripts/build_release.py` |

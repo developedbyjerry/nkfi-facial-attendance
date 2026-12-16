@@ -239,7 +239,7 @@ class UnknownCode(Exception):
 class IssuedSheet:
     verification_code: str
     kind: SheetKind
-    subject_id: int
+    source_id: int
     exported_at: datetime  # the first time
 
 
@@ -248,20 +248,24 @@ def verification_code(db: Database, content: bytes) -> str:
     digest = hmac.new(machine.secret(db, _CODE_SECRET), content, hashlib.sha256).digest()
     letters = base64.b32encode(digest)[:_CODE_LETTERS].decode()
     code = letters.translate(str.maketrans(_BASE32, _CROCKFORD))
-    return f"{code[:5]}-{code[5:]}"
+    return _dashed(code)
+
+
+def _dashed(letters: str) -> str:
+    return f"{letters[:5]}-{letters[5:]}"
 
 
 def issue(
-    db: Database, department: str, kind: SheetKind, subject_id: int, content: bytes, now: datetime
+    db: Database, department: str, kind: SheetKind, source_id: int, content: bytes, now: datetime
 ) -> IssuedSheet:
     """Record an Attendance Sheet as exported: its code, and the first time it was."""
     code = verification_code(db, content)
     with db.connect() as conn:
         conn.execute(
             "INSERT OR IGNORE INTO attendance_sheets"
-            " (verification_code, department, kind, subject_id, exported_at)"
+            " (verification_code, department, kind, source_id, exported_at)"
             " VALUES (?, ?, ?, ?, ?)",
-            (code, department, kind, subject_id, now.isoformat()),
+            (code, department, kind, source_id, now.isoformat()),
         )
     return find_issued(db, department, code)
 
@@ -271,16 +275,18 @@ def find_issued(db: Database, department: str, code: str) -> IssuedSheet:
     without its dash, an O for a 0 and an I or L for a 1. Raise UnknownCode."""
     typed = "".join(code.upper().split()).replace("-", "")
     typed = typed.translate(str.maketrans("OIL", "011"))
+    if len(typed) != _CODE_LETTERS:
+        raise UnknownCode
     with db.connect() as conn:
         row = conn.execute(
             "SELECT * FROM attendance_sheets WHERE verification_code = ? AND department = ?",
-            (f"{typed[:5]}-{typed[5:]}", department),
+            (_dashed(typed), department),
         ).fetchone()
-    if row is None or len(typed) != _CODE_LETTERS:
+    if row is None:
         raise UnknownCode
     return IssuedSheet(
         row["verification_code"],
         row["kind"],
-        row["subject_id"],
+        row["source_id"],
         datetime.fromisoformat(row["exported_at"]),
     )

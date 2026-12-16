@@ -64,8 +64,9 @@
   {:else}
     <p class="verdict differs" role="status">
       {checked.verification_code} doesn't match the record. The record has changed since the sheet was
-      exported {formatDateTime(checked.exported_at)}, by a Correction, say. Trust the record below,
-      not the sheet, and export a new one.
+      exported {formatDateTime(checked.exported_at)}{checked.kind === "semester_summary"
+        ? ": by a Correction, or simply by more Class Sessions held since"
+        : ", by a Correction, say"}. Trust the record below, not the sheet, and export a new one.
     </p>
   {/if}
 

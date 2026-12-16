@@ -1,5 +1,5 @@
 """What an Attendance Sheet says (#15): a Held Class Session, or a Semester's summary, as
-text read from the master record. The Excel and PDF writers lay out the same Sheet, and its
+text read from the master record. The Excel and PDF writers lay out the same sheet, and its
 Verification Code is computed from this text, so a sheet and its code always agree.
 
 Times are shown on the Central PC's local clock, as everywhere else on its screens.
@@ -8,14 +8,19 @@ Times are shown on the Central PC's local clock, as everywhere else on its scree
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
+from pathlib import Path
+from typing import Literal
 
 from nkfi_attendance.class_sessions.service import Status
 from nkfi_attendance.corrections import service as corrections
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.directory import service as directory
+from nkfi_attendance.reports import excel, pdf
 from nkfi_attendance.reports import service as reports
 from nkfi_attendance.reports.service import SheetKind
 from nkfi_attendance.session_files.service import ImportedMark, TimingFlag
@@ -29,13 +34,24 @@ class Table:
 
 
 @dataclass(frozen=True)
-class Sheet:
+class AttendanceSheet:
     kind: SheetKind
-    subject_id: int  # the Held Class Session's id, or the Semester's
+    source_id: int  # the Held Class Session's id, or the Semester's
     title: str
     details: tuple[tuple[str, str], ...]  # label, value
     tables: tuple[Table, ...]
     file_name: str  # without its extension
+
+    def printed_details(self, code: str, exported_at: datetime) -> tuple[tuple[str, str], ...]:
+        """The details as printed: the sheet's own, then its Verification Code and when this
+        copy was exported, which the code leaves out."""
+        exported = f"{day(exported_at)} {time_of_day(exported_at)}"
+        return (*self.details, ("Verification Code", code), ("Exported", exported))
+
+    @staticmethod
+    def footer(code: str) -> str:
+        """Printed at the foot of every page."""
+        return f"Verification Code {code}. Check it on the NKFI Central PC."
 
     def content(self) -> bytes:
         """Everything the sheet says, in one fixed order: what its Verification Code is
@@ -43,7 +59,7 @@ class Sheet:
         return json.dumps(
             {
                 "kind": self.kind,
-                "subject_id": self.subject_id,
+                "source_id": self.source_id,
                 "title": self.title,
                 "details": self.details,
                 "tables": [[t.heading, t.columns, t.rows] for t in self.tables],
@@ -72,7 +88,16 @@ def course_name(course: directory.Course) -> str:
     return f"{course.code}: {course.title}"
 
 
-def class_session_sheet(db: Database, department: str, session_id: int) -> Sheet:
+def _manual_mark_text(on_paper: bool, reason: str | None) -> str:
+    source = "Manual Mark from the paper sheet" if on_paper else "Manual Mark"
+    return f"{source}: {reason}" if reason else source
+
+
+def _correction_text(before: Status, after: Status, corrected_at: datetime, reason: str) -> str:
+    return f"{STATUS_NAMES[before]} to {STATUS_NAMES[after]} on {day(corrected_at)}: {reason}"
+
+
+def class_session_sheet(db: Database, department: str, session_id: int) -> AttendanceSheet:
     """Raise directory.NotFound for a Class Session outside the Department."""
     found = corrections.get_held(db, department, session_id)
     session = found.class_session
@@ -106,7 +131,9 @@ def class_session_sheet(db: Database, department: str, session_id: int) -> Sheet
             STATUS_NAMES[m.status],
             _how_marked(m),
             "; ".join(
-                _correction_text(c) for c in found.corrections if c.student.id == m.student.id
+                _correction_text(c.status_before, c.status, c.corrected_at, c.reason)
+                for c in found.corrections
+                if c.student.id == m.student.id
             ),
         )
         for m in session.marks
@@ -116,7 +143,7 @@ def class_session_sheet(db: Database, department: str, session_id: int) -> Sheet
         ("Matric Number", "Name", "Status", "How marked", "Corrections"),
         rows,
     )
-    return Sheet(
+    return AttendanceSheet(
         "class_session",
         session.id,
         "Class Session attendance",
@@ -130,21 +157,13 @@ def _how_marked(mark: ImportedMark) -> str:
     if mark.status == "absent":
         return ""
     if mark.method == "manual":
-        source = "Manual Mark from the paper sheet" if mark.on_paper else "Manual Mark"
-        return f"{source}: {mark.manual_reason}" if mark.manual_reason else source
+        return _manual_mark_text(mark.on_paper, mark.manual_reason)
     if mark.method == "confirmed":
         return "Confirmed by the Lecturer"
     return "Recognised"
 
 
-def _correction_text(c: corrections.Correction) -> str:
-    return (
-        f"{STATUS_NAMES[c.status_before]} to {STATUS_NAMES[c.status]} on {day(c.corrected_at)}:"
-        f" {c.reason}"
-    )
-
-
-def semester_sheet(db: Database, department: str, semester_id: int) -> Sheet:
+def semester_sheet(db: Database, department: str, semester_id: int) -> AttendanceSheet:
     """Raise directory.NotFound for a Semester outside the Department."""
     found = reports.semester_summary(db, department, semester_id)
     details = (
@@ -161,7 +180,7 @@ def semester_sheet(db: Database, department: str, semester_id: int) -> Sheet:
             f" ({other.semester.name})"
         )
         tables.extend(_course_tables(heading, other.attendance))
-    return Sheet(
+    return AttendanceSheet(
         "semester_summary",
         found.semester.id,
         "Semester attendance summary",
@@ -231,23 +250,19 @@ def _notes(course: reports.CourseAttendance) -> tuple[tuple[str, ...], ...]:
     for s in course.students:
         who = f"{s.student.matric_number} {s.student.name}"
         for m in s.manual_marks:
-            source = "Manual Mark from the paper sheet" if m.paper else "Manual Mark"
-            notes.append((m.opened_at, who, f"{source}: {m.reason}" if m.reason else source))
+            notes.append((m.opened_at, who, _manual_mark_text(m.paper, m.reason)))
         for c in s.corrections:
             since = " (Class Session voided since)" if c.void else ""
-            text = (
-                f"Corrected {STATUS_NAMES[c.status_before]} to {STATUS_NAMES[c.status]} on"
-                f" {day(c.corrected_at)}: {c.reason}{since}"
-            )
-            notes.append((c.opened_at, who, text))
+            text = _correction_text(c.status_before, c.status, c.corrected_at, c.reason)
+            notes.append((c.opened_at, who, f"Corrected {text}{since}"))
     notes.sort(key=lambda n: n[0])
     return tuple((f"{day(at)} {time_of_day(at)}", who, text) for at, who, text in notes)
 
 
-def sheet_of(db: Database, department: str, kind: SheetKind, subject_id: int) -> Sheet:
+def sheet_of(db: Database, department: str, kind: SheetKind, source_id: int) -> AttendanceSheet:
     if kind == "class_session":
-        return class_session_sheet(db, department, subject_id)
-    return semester_sheet(db, department, subject_id)
+        return class_session_sheet(db, department, source_id)
+    return semester_sheet(db, department, source_id)
 
 
 @dataclass(frozen=True)
@@ -256,13 +271,48 @@ class Checked:
     and whether that is still what the sheet with this code said."""
 
     issued: reports.IssuedSheet
-    sheet: Sheet
+    sheet: AttendanceSheet
     matches: bool
 
 
 def check(db: Database, department: str, code: str) -> Checked:
     """Raise reports.UnknownCode for a code no sheet of the Department was exported with."""
     issued = reports.find_issued(db, department, code)
-    now = sheet_of(db, department, issued.kind, issued.subject_id)
-    matches = reports.verification_code(db, now.content()) == issued.verification_code
-    return Checked(issued, now, matches)
+    current = sheet_of(db, department, issued.kind, issued.source_id)
+    matches = reports.verification_code(db, current.content()) == issued.verification_code
+    return Checked(issued, current, matches)
+
+
+Format = Literal["xlsx", "pdf"]
+
+_WRITERS: dict[
+    Format, tuple[Callable[[AttendanceSheet, str, datetime, Path | None], bytes], str]
+] = {
+    "xlsx": (lambda sheet, code, at, _fonts: excel.workbook(sheet, code, at), excel.MEDIA_TYPE),
+    "pdf": (pdf.document, pdf.MEDIA_TYPE),
+}
+
+
+@dataclass(frozen=True)
+class ExportedSheet:
+    name: str  # to save it under: nothing Windows refuses in a file name
+    content: bytes
+    media_type: str
+    verification_code: str
+
+
+def export(
+    db: Database,
+    department: str,
+    sheet: AttendanceSheet,
+    format: Format,
+    now: datetime,
+    fonts: Path | None,
+) -> ExportedSheet:
+    """The sheet as an Excel or PDF file, its Verification Code recorded as issued.
+    `fonts`: the folder of Windows' fonts for the PDF, or None for Helvetica."""
+    issued = reports.issue(db, department, sheet.kind, sheet.source_id, sheet.content(), now)
+    write, media_type = _WRITERS[format]
+    name = re.sub(r'[\\/:*?"<>|]', "-", f"{sheet.file_name}.{format}")
+    code = issued.verification_code
+    return ExportedSheet(name, write(sheet, code, now, fonts), media_type, code)

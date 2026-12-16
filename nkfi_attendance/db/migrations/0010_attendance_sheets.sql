@@ -6,6 +6,6 @@ CREATE TABLE attendance_sheets (
     verification_code TEXT PRIMARY KEY,
     department        TEXT NOT NULL REFERENCES departments(code),
     kind              TEXT NOT NULL CHECK (kind IN ('class_session', 'semester_summary')),
-    subject_id        INTEGER NOT NULL,  -- the Held Class Session's id, or the Semester's
+    source_id        INTEGER NOT NULL,  -- the Held Class Session's id, or the Semester's
     exported_at       TEXT NOT NULL      -- the first time this sheet was exported
 );
