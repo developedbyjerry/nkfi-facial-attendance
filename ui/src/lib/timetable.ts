@@ -1,5 +1,7 @@
 /** Laying out a Department's Timetable as the week's grid: days across, half hours down. */
 
+import { formatTime } from "./dates";
+
 export const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 export type Day = (typeof DAYS)[number];
 
@@ -10,30 +12,35 @@ export const dayName = (day: string) => day.charAt(0).toUpperCase() + day.slice(
 export const slotText = (slot: Slot) =>
   `${dayName(slot.day)}, ${slot.starts_at} to ${slot.ends_at}`;
 
-const LECTURE_DAY = new Intl.DateTimeFormat("en-GB", {
+const WEEKDAY = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
   day: "numeric",
   month: "short",
   year: "numeric",
 });
-const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-/** One week's lecture, on this computer's clock: "Mon, 11 Jan 2027, 08:00 to 10:00". */
-export function lectureText(lecture: { starts_at: string; ends_at: string }): string {
-  const starts = new Date(lecture.starts_at);
-  return `${LECTURE_DAY.format(starts)}, ${CLOCK.format(starts)} to ${CLOCK.format(new Date(lecture.ends_at))}`;
+/** When a missed lecture was timetabled, on this computer's clock: "Mon, 11 Jan 2027, 08:00 to 10:00". */
+export function missedLectureText(missed: { starts_at: string; ends_at: string }): string {
+  const day = WEEKDAY.format(new Date(missed.starts_at));
+  return `${day}, ${formatTime(missed.starts_at)} to ${formatTime(missed.ends_at)}`;
 }
 
-/** Lectures grouped under their Lecturer's name, in the order they come. */
-export function byLecturer<T extends { lecturer: { name: string } | null }>(
-  lectures: readonly T[],
+/** Missed lectures grouped under each Lecturer, in the order they come; those whose Course
+ * has no Lecturer under "No Lecturer yet". */
+export function byLecturer<T extends { lecturer: { id: number; name: string } | null }>(
+  missed: readonly T[],
 ): { lecturer: string; lectures: T[] }[] {
-  const groups = new Map<string, T[]>();
-  for (const lecture of lectures) {
-    const name = lecture.lecturer?.name ?? "No Lecturer yet";
-    groups.set(name, [...(groups.get(name) ?? []), lecture]);
+  const groups = new Map<number | null, { lecturer: string; lectures: T[] }>();
+  for (const one of missed) {
+    const id = one.lecturer?.id ?? null;
+    const group = groups.get(id) ?? {
+      lecturer: one.lecturer?.name ?? "No Lecturer yet",
+      lectures: [],
+    };
+    group.lectures.push(one);
+    groups.set(id, group);
   }
-  return [...groups].map(([lecturer, found]) => ({ lecturer, lectures: found }));
+  return [...groups.values()];
 }
 
 /** Monday to Friday, with Saturday only when a Lecture Slot falls on it. */

@@ -99,7 +99,7 @@ Said of a **Class Session** opened at no **Lecture Slot** of its **Course** (or 
 _Avoid_: Unscheduled, illegal
 
 **Missed lecture**:
-One week's **Lecture Slot** that has ended with no **Class Session** of its **Course** in the **Central PC**'s master record: none opened during it or up to 15 minutes before it, or only a **Void Class Session**. It counts from when the slot was entered or last moved, so a **Timetable** entered mid-**Semester** misses nothing earlier. The **HOD** sees the list by **Lecturer**; it clears once the Session File is imported or a **Paper Class Session** typed in, and counts toward no **Student**'s **Attendance Rate**.
+One week's **Lecture Slot** that has ended with no **Class Session** of its **Course** in the **Central PC**'s master record: none opened during it or up to 15 minutes before it, or only a **Void Class Session**. One Class Session holds one week's slot, the one under way when it opened. Missed lectures count from when the slot took its day and times (entered, or moved to another time), so a **Timetable** entered mid-**Semester** misses nothing earlier, and a removed slot misses nothing. The **HOD** sees the list under each Course's current **Lecturer**; a lecture leaves it once its **Session File** is imported or a **Paper Class Session** typed in, and counts toward no **Student**'s **Attendance Rate**.
 _Avoid_: Absence (a **Student** is Absent), cancelled lecture
 
 **Class Session**:

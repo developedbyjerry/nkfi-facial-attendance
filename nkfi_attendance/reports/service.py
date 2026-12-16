@@ -158,27 +158,32 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
 
 def missed_lectures(
     db: Database, department: str, semester_id: int, now: datetime
-) -> list[timetable.Lecture]:
-    """The Semester's past lectures with no Class Session in the master record, by Lecturer
-    and then by time. A void Class Session holds no lecture. Missed lectures count toward
-    no one's Attendance Rate: only Class Sessions held do. Raise directory.NotFound for a
-    Semester outside the Department."""
-    held = [
-        h for h in session_files.held_class_sessions(db, department, semester_id) if h.void is None
-    ]
-    missed = [
-        lecture
-        for lecture in timetable.lectures_due(db, department, semester_id, now)
-        if not any(
-            h.course_id == lecture.slot.course.id and lecture.held_by(h.opened_at) for h in held
-        )
-    ]
+) -> list[timetable.SlotOccurrence]:
+    """The Semester's past Lecture Slot occurrences with no Class Session in the master
+    record, by Lecturer and then by time. Each non-void Class Session holds one occurrence
+    of its Course: the one under way when it opened, else the one it opened just before.
+    Missed lectures count toward no one's Attendance Rate: only Class Sessions held do.
+    Raise directory.NotFound for a Semester outside the Department."""
+    due = timetable.occurrences_due(db, department, semester_id, now)
+    held: set[int] = set()
+    for session in session_files.held_class_sessions(db, department, semester_id):
+        if session.void is not None:
+            continue
+        candidates = [
+            i
+            for i, o in enumerate(due)
+            if o.slot.course.id == session.course_id and o.held_by(session.opened_at)
+        ]
+        under_way = [i for i in candidates if due[i].starts_at <= session.opened_at]
+        if under_way or candidates:
+            held.add((under_way or candidates)[0])
+    missed = [o for i, o in enumerate(due) if i not in held]
     return sorted(
         missed,
-        key=lambda m: (
-            m.slot.lecturer is None,
-            m.slot.lecturer.name if m.slot.lecturer else "",
-            m.starts_at,
+        key=lambda o: (
+            o.slot.lecturer is None,
+            o.slot.lecturer.name if o.slot.lecturer else "",
+            o.starts_at,
         ),
     )
 

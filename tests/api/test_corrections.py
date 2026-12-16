@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from tests.api.test_class_sessions import opened, turn_and_scan
 from tests.api.test_reports import course_in, hold, row_of, summary
 from tests.api.test_session_files import close, imported, session_file
+from tests.api.test_timetable import around_now, timetable_com111
 from tests.conftest import hod_of
 
 
@@ -476,3 +477,25 @@ def test_the_summary_keeps_corrections_of_a_class_session_voided_afterwards(
     [kept] = row_of(com111, lecture["kemi"])["corrections"]
     assert (kept["reason"], kept["void"]) == ("Signed the register", True)
     assert row_of(com111, lecture["kemi"])["present"] == 0
+
+
+# --- Make-up lectures (#28) ---------------------------------------------------------------
+
+
+def test_a_make_up_lecture_stays_marked_outside_the_timetable_after_import(
+    central_pc, hod, capture_device, lecture, clock
+):
+    timetable_com111(central_pc, hod, capture_device, lecture, *around_now(clock, -120, 180))
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=90)
+    close(capture_device, session)
+
+    held = imported(central_pc, hod, session_file(capture_device, session))["class_session"]
+
+    assert held["outside_timetable"] is True
+    [line] = central_pc.get(
+        f"/api/semesters/{lecture['semester']}/held-class-sessions", headers=hod
+    ).json()
+    assert line["outside_timetable"] is True
+    again = central_pc.get(f"/api/held-class-sessions/{held['id']}", headers=hod).json()
+    assert again["outside_timetable"] is True

@@ -112,6 +112,8 @@ class LectureSlot:
     course: SlotCourse
     lecturer: Lecturer | None
     times: SlotTimes
+    # When the slot took its day and times; None for slots entered before this was kept.
+    timetabled_since: datetime | None = None
 
 
 def timetable(db: Database, department: str, semester_id: int) -> list[LectureSlot]:
@@ -163,16 +165,17 @@ def move_lecture_slot(
     times: SlotTimes,
     now: datetime,
 ) -> LectureSlot:
-    """A moved slot counts missed lectures afresh, from now: the weeks before were at
-    another time."""
+    """A slot moved to another day or time counts missed lectures afresh, from now: the
+    weeks before were at another time. Saved unchanged, it keeps its count."""
     with db.connect() as conn:
         course_id = _own_slot(conn, department, semester_id, slot_id)
         _check_clashes(conn, semester_id, course_id, times, ignoring_slot_id=slot_id)
-        conn.execute(
-            "UPDATE lecture_slots SET day = ?, starts_at = ?, ends_at = ?, timetabled_since = ?"
-            " WHERE id = ?",
-            (DAYS.index(times.day), times.starts_at, times.ends_at, now.isoformat(), slot_id),
-        )
+        if _slots(conn, "id = ?", (slot_id,))[0].times != times:
+            conn.execute(
+                "UPDATE lecture_slots SET day = ?, starts_at = ?, ends_at = ?,"
+                " timetabled_since = ? WHERE id = ?",
+                (DAYS.index(times.day), times.starts_at, times.ends_at, now.isoformat(), slot_id),
+            )
         return _slots(conn, "id = ?", (slot_id,))[0]
 
 
@@ -183,7 +186,7 @@ def remove_lecture_slot(db: Database, department: str, semester_id: int, slot_id
 
 
 @dataclass(frozen=True)
-class Lecture:
+class SlotOccurrence:
     """One week's sitting of a Lecture Slot: its date's start and end on the local clock."""
 
     slot: LectureSlot
@@ -191,41 +194,36 @@ class Lecture:
     ends_at: datetime
 
     def held_by(self, opened_at: datetime) -> bool:
-        """Whether a Class Session of the slot's Course opened at `opened_at` is this
-        lecture: opened while it is under way, or up to EARLY_MINUTES before it starts."""
-        early = self.starts_at - timedelta(minutes=EARLY_MINUTES)
-        return early <= opened_at < self.ends_at
+        """Whether a Class Session of the slot's Course opened at `opened_at` could be this
+        occurrence: on its date, under way or starting within EARLY_MINUTES."""
+        local = opened_at.astimezone()
+        return local.date() == self.starts_at.date() and timetabled_at([self.slot.times], local)
 
 
-def lectures_due(db: Database, department: str, semester_id: int, now: datetime) -> list[Lecture]:
-    """Every lecture of the Semester's Timetable that has ended by `now`, oldest first: one
-    per Lecture Slot per week, from the later of the Semester's start and when the slot was
-    timetabled, to the Semester's end. Raise NotFound for a Semester outside the Department."""
+def occurrences_due(
+    db: Database, department: str, semester_id: int, now: datetime
+) -> list[SlotOccurrence]:
+    """Every occurrence of the Semester's Lecture Slots that has ended by `now`, oldest
+    first: one per slot per week, from the later of the Semester's start and when the slot
+    was timetabled at its day and times, to the Semester's end. Raise NotFound for a
+    Semester outside the Department."""
     semester = directory.get_semester(db, department, semester_id)
     with db.connect() as conn:
-        rows = conn.execute(
-            "SELECT id, timetabled_since FROM lecture_slots WHERE semester_id = ?",
-            (semester_id,),
-        ).fetchall()
-        slots = {s.id: s for s in _slots(conn, "semester_id = ?", (semester_id,))}
+        slots = _slots(conn, "semester_id = ?", (semester_id,))
     last_day = min(semester.ends_on, now.astimezone().date())
-    lectures: list[Lecture] = []
-    for row in rows:
-        slot = slots[row["id"]]
-        since = row["timetabled_since"]
+    found: list[SlotOccurrence] = []
+    for slot in slots:
         day = semester.starts_on
         while day <= last_day:
             if day.weekday() == DAYS.index(slot.times.day):
-                lecture = Lecture(
-                    slot,
-                    _local(day, slot.times.starts_at),
-                    _local(day, slot.times.ends_at),
+                occurrence = SlotOccurrence(
+                    slot, _local(day, slot.times.starts_at), _local(day, slot.times.ends_at)
                 )
-                timetabled = since is None or datetime.fromisoformat(since) <= lecture.starts_at
-                if timetabled and lecture.ends_at <= now:
-                    lectures.append(lecture)
+                since = slot.timetabled_since
+                if (since is None or since <= occurrence.starts_at) and occurrence.ends_at <= now:
+                    found.append(occurrence)
             day += timedelta(days=1)
-    return sorted(lectures, key=lambda lecture: lecture.starts_at)
+    return sorted(found, key=lambda o: o.starts_at)
 
 
 def _local(day: date, clock_time: str) -> datetime:
@@ -288,7 +286,12 @@ def _slot(row: sqlite3.Row, run: directory.CourseRun) -> LectureSlot:
         SlotCourse(run.course.id, run.course.code, run.course.title),
         run.lecturer,
         SlotTimes(DAYS[row["day"]], row["starts_at"], row["ends_at"]),
+        _moment(row["timetabled_since"]),
     )
+
+
+def _moment(value: str | None) -> datetime | None:
+    return None if value is None else datetime.fromisoformat(value)
 
 
 def _overlapping(

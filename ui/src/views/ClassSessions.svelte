@@ -24,7 +24,7 @@
   import { heldLineNote, sheetTimes } from "../lib/corrections";
   import { formatDateTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
-  import { byLecturer, lectureText } from "../lib/timetable";
+  import { byLecturer, missedLectureText } from "../lib/timetable";
 
   type Props = { semester: Semester; onOpen: (sessionId: number) => void; onBack: () => void };
 
@@ -123,7 +123,7 @@
   {#if missed.length === 0}
     <p class="empty">Every Lecture Slot so far has a Class Session.</p>
   {:else}
-    {#each byLecturer(missed) as group, i (group.lecturer)}
+    {#each byLecturer(missed) as group, i (i)}
       <h3 id={`missed-${i}`}>{group.lecturer}</h3>
       <ul class="register" aria-labelledby={`missed-${i}`}>
         {#each group.lectures as lecture (`${lecture.course.id} ${lecture.starts_at}`)}
@@ -131,7 +131,7 @@
             <span class="line-name">
               {lecture.course.code}<span class="line-detail">{lecture.course.title}</span>
             </span>
-            <span class="line-note">{lectureText(lecture)}</span>
+            <span class="line-note">{missedLectureText(lecture)}</span>
           </li>
         {/each}
       </ul>
