@@ -32,10 +32,11 @@ def machine(
     face_engine: FakeFaceEngine,
     liveness_rules: LivenessRules | None = None,
     match_rules: MatchRules | None = None,
+    sheet_fonts: Path | None = None,
 ) -> TestClient:
-    """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing and no
-    waiting for the disk keep the suite fast; test_access covers the production settings, and
-    test_devices covers Windows DPAPI."""
+    """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing, no
+    waiting for the disk and no font embedded in PDFs keep the suite fast; test_access covers
+    the production settings, test_devices covers Windows DPAPI, and test_reports the font."""
     app = create_app(
         data_dir=data_dir,
         scrypt_cost=TEST_SCRYPT_COST,
@@ -43,6 +44,7 @@ def machine(
         key_store=PlainKeyStore(),
         liveness_rules=liveness_rules,
         match_rules=match_rules,
+        sheet_fonts=sheet_fonts,
     )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine

@@ -3,9 +3,16 @@ Central PC, counted from the Class Sessions imported from Session Files."""
 
 from __future__ import annotations
 
+import io
+import re
+import unicodedata
+
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from pypdf import PdfReader
 
+from nkfi_attendance.reports.pdf import WINDOWS_FONTS
 from tests.api.conftest import OKAFORS_PIN
 from tests.api.test_class_sessions import opened, turn_and_scan
 from tests.api.test_devices import (
@@ -315,3 +322,287 @@ def test_other_departments_courses_show_only_in_semesters_overlapping_theirs(
     later = {"name": "EE Second", "starts_on": "2027-03-15", "ends_on": "2027-07-30"}
     after = post(central_pc, "/api/semesters", later, ee)["id"]
     assert summary(central_pc, ee, after)["taught_by_others"] == []
+
+
+# --- Attendance Sheets and Verification Codes (#15) ---------------------------------------------
+
+
+def sheet(central_pc: TestClient, hod: dict[str, str], path: str, extension: str):
+    """Download an Attendance Sheet: the response, whose content is the file."""
+    r = central_pc.get(f"{path}/sheet.{extension}", headers=hod)
+    assert r.status_code == 200, r.text
+    return r
+
+
+def excel_text(content: bytes) -> list[list[str]]:
+    """Every non-empty row of the workbook's only worksheet, as text."""
+    workbook = load_workbook(io.BytesIO(content))
+    [worksheet] = workbook.worksheets
+    return [
+        [str(cell) for cell in row if cell is not None]
+        for row in worksheet.iter_rows(values_only=True)
+        if any(cell is not None for cell in row)
+    ]
+
+
+def pdf_text(content: bytes) -> str:
+    """All the text of every page, each run of spaces and line breaks made one space."""
+    pages = PdfReader(io.BytesIO(content)).pages
+    return " ".join(" ".join(page.extract_text() for page in pages).split())
+
+
+def test_a_class_sessions_excel_sheet_shows_its_course_date_time_lecturer_and_marks(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(
+        central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",), by_hand=("kemi",)
+    )
+
+    r = sheet(central_pc, hod, f"/api/held-class-sessions/{held['id']}", "xlsx")
+
+    assert r.headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert "COM 111" in r.headers["content-disposition"]
+    rows = excel_text(r.content)
+    details = {row[0]: row[1] for row in rows if len(row) == 2}
+    assert details["Course"] == "COM 111: COM 111"
+    assert details["Lecturer"] == "Dr Chinedu Okafor"
+    assert details["Date"] == "Mon 11 Jan 2027"
+    assert details["Present"] == "2 of 3"
+    marks = {row[0]: row[1:] for row in rows if row[0].startswith("ND/CS/")}
+    assert marks == {
+        "ND/CS/24/001": ["Ngozi Eze", "Present", "Recognised"],
+        "ND/CS/24/002": ["Ibrahim Sani", "Absent"],
+        "ND/CS/24/003": ["Kemi Ajayi", "Present", "Manual Mark: Camera can't see them"],
+    }
+
+
+def test_a_class_sessions_pdf_sheet_shows_its_course_date_lecturer_and_marks(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(central_pc, hod, capture_device, lecture, clock, by_hand=("kemi",))
+
+    r = sheet(central_pc, hod, f"/api/held-class-sessions/{held['id']}", "pdf")
+
+    assert r.headers["content-type"] == "application/pdf"
+    text = pdf_text(r.content)
+    for shown in (
+        "Class Session attendance",
+        "COM 111",
+        "Dr Chinedu Okafor",
+        "Mon 11 Jan 2027",
+        "1 of 3",
+        "ND/CS/24/003",
+        "Kemi Ajayi",
+        "Manual Mark: Camera can't see them",
+    ):
+        assert shown in text
+
+
+VERIFICATION_CODE = re.compile(r"\b[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b")
+
+
+def test_every_sheet_shows_its_verification_code(central_pc, hod, capture_device, lecture, clock):
+    held = hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    session_path = f"/api/held-class-sessions/{held['id']}"
+    summary_path = f"/api/semesters/{lecture['semester']}/attendance-summary"
+
+    for path in (session_path, summary_path):
+        excel = sheet(central_pc, hod, path, "xlsx")
+        printed = sheet(central_pc, hod, path, "pdf")
+
+        code = excel.headers["x-verification-code"]
+        assert VERIFICATION_CODE.fullmatch(code)
+        assert ["Verification Code", code] in excel_text(excel.content)
+        assert pdf_text(printed.content).count(code) >= 2  # in the details and every footer
+        assert printed.headers["x-verification-code"] == code  # both say the same
+    assert (
+        sheet(central_pc, hod, session_path, "xlsx").headers["x-verification-code"]
+        != (sheet(central_pc, hod, summary_path, "xlsx").headers["x-verification-code"])
+    )
+
+
+def test_the_semester_summary_sheets_show_each_students_rate_and_exam_eligibility(
+    central_pc, hod, capture_device, lecture, clock
+):
+    for scanned in (("ngozi", "ibrahim"), ("ngozi",), ("ngozi",)):
+        hold(central_pc, hod, capture_device, lecture, clock, scanned=scanned)
+        clock.advance(minutes=10)
+    path = f"/api/semesters/{lecture['semester']}/attendance-summary"
+
+    rows = excel_text(sheet(central_pc, hod, path, "xlsx").content)
+    text = pdf_text(sheet(central_pc, hod, path, "pdf").content)
+
+    assert ["Semester", "2026/2027 First"] in rows
+    assert ["COM 111: COM 111: 3 Class Sessions"] in rows
+    students = [row for row in rows if row[0].startswith("ND/CS/")]
+    assert students == [
+        ["ND/CS/24/001", "Ngozi Eze", "CS", "3", "3", "100%", "Eligible"],
+        ["ND/CS/24/002", "Ibrahim Sani", "CS", "1", "3", "33%", "Not eligible"],
+        ["ND/CS/24/003", "Kemi Ajayi", "CS", "0", "3", "0%", "Not eligible"],
+    ]
+    for shown in (
+        "Semester attendance summary",
+        "2026/2027 First",
+        "COM 111: COM 111: 3 Class Sessions",
+        "ND/CS/24/002 Ibrahim Sani CS 1 3 33% Not eligible",
+    ):
+        assert shown in text
+
+
+def test_the_semester_summary_sheets_show_manual_marks_corrections_paper_void_and_timing_flags(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(central_pc, hod, capture_device, lecture, clock, by_hand=("kemi",))
+    clock.advance(minutes=10)
+    opened_twice = hold(central_pc, hod, capture_device, lecture, clock)
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=-30)  # the laptop's clock reset after a power cut
+    close(capture_device, session)
+    content = session_file(capture_device, session)
+    clock.advance(hours=1)  # brought to the Central PC later
+    imported(central_pc, hod, content)
+    clock.advance(hours=1)
+    r = central_pc.post(
+        f"/api/held-class-sessions/{held['id']}/corrections",
+        json={"student_id": lecture["ibrahim"], "status": "present", "reason": "Signed in late"},
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+    r = central_pc.post(
+        f"/api/held-class-sessions/{opened_twice['id']}/void",
+        json={"reason": "Opened twice"},
+        headers=hod,
+    )
+    assert r.status_code == 200, r.text
+    r = central_pc.post(
+        f"/api/semesters/{lecture['semester']}/paper-class-sessions",
+        json={
+            "course_id": lecture["com111"],
+            "opened_at": "2027-01-11T11:00:00+00:00",
+            "closed_at": "2027-01-11T12:00:00+00:00",
+            "present_student_ids": [lecture["ngozi"]],
+            "reason": "The laptop wouldn't start",
+        },
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+    path = f"/api/semesters/{lecture['semester']}/attendance-summary"
+
+    notes = [
+        row[-1]
+        for row in excel_text(sheet(central_pc, hod, path, "xlsx").content)
+        if row[0].startswith("Mon 11 Jan 2027")
+    ]
+    text = pdf_text(sheet(central_pc, hod, path, "pdf").content)
+
+    expected = [
+        "Manual Mark: Camera can't see them",
+        "Corrected Absent to Present on Mon 11 Jan 2027: Signed in late",
+        "Void Class Session: Opened twice",
+        "Timing Flags: Clock went back",
+        "Paper Class Session: The laptop wouldn't start",
+        "Manual Mark from the paper sheet: The laptop wouldn't start",
+    ]
+    assert sorted(notes) == sorted(expected)
+    for note in expected:
+        assert note in text
+
+
+def check_code(central_pc: TestClient, hod: dict[str, str], code: str):
+    return central_pc.get(f"/api/attendance-sheets/{code}", headers=hod)
+
+
+def test_a_verification_code_confirms_a_sheet_that_matches_the_record(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    exported_at = clock.now()
+    code = sheet(central_pc, hod, f"/api/held-class-sessions/{held['id']}", "pdf").headers[
+        "x-verification-code"
+    ]
+    hod = next_day(central_pc, clock)
+
+    r = check_code(central_pc, hod, code.lower().replace("-", ""))  # as an HOD might type it
+
+    assert r.status_code == 200, r.text
+    found = r.json()
+    assert found["verification_code"] == code
+    assert found["matches"] is True
+    assert found["exported_at"] == exported_at.isoformat()
+    assert found["sheet"]["title"] == "Class Session attendance"
+    assert ["Lecturer", "Dr Chinedu Okafor"] in found["sheet"]["details"]
+    [marks] = found["sheet"]["tables"]
+    assert marks["columns"][:3] == ["Matric Number", "Name", "Status"]
+    assert [row[:3] for row in marks["rows"]] == [
+        ["ND/CS/24/001", "Ngozi Eze", "Present"],
+        ["ND/CS/24/002", "Ibrahim Sani", "Absent"],
+        ["ND/CS/24/003", "Kemi Ajayi", "Absent"],
+    ]
+
+
+def test_a_verification_code_reports_a_mismatch_once_the_record_has_changed(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    summary_path = f"/api/semesters/{lecture['semester']}/attendance-summary"
+    session_code = sheet(central_pc, hod, f"/api/held-class-sessions/{held['id']}", "xlsx")
+    summary_code = sheet(central_pc, hod, summary_path, "xlsx")
+    r = central_pc.post(
+        f"/api/held-class-sessions/{held['id']}/corrections",
+        json={"student_id": lecture["ibrahim"], "status": "present", "reason": "Signed in late"},
+        headers=hod,
+    )
+    assert r.status_code == 201, r.text
+
+    for exported in (session_code, summary_code):
+        r = check_code(central_pc, hod, exported.headers["x-verification-code"])
+
+        assert r.status_code == 200, r.text
+        assert r.json()["matches"] is False
+    now = check_code(central_pc, hod, session_code.headers["x-verification-code"]).json()
+    [marks] = now["sheet"]["tables"]
+    assert ["ND/CS/24/002", "Ibrahim Sani", "Present"] in [row[:3] for row in marks["rows"]]
+
+
+def test_a_code_no_sheet_was_exported_with_is_not_found(central_pc, hod, lecture):
+    r = check_code(central_pc, hod, "ABCDE-12345")
+
+    assert r.status_code == 404
+    assert "Verification Code" in r.json()["detail"]
+
+
+def test_attendance_sheets_and_their_codes_are_limited_to_the_hods_department(
+    central_pc, hod, capture_device, lecture, clock
+):
+    held = hold(central_pc, hod, capture_device, lecture, clock, scanned=("ngozi",))
+    session_path = f"/api/held-class-sessions/{held['id']}"
+    summary_path = f"/api/semesters/{lecture['semester']}/attendance-summary"
+    code = sheet(central_pc, hod, session_path, "pdf").headers["x-verification-code"]
+    ee = hod_of(central_pc, "EE")
+
+    for path in (session_path, summary_path):
+        for extension in ("xlsx", "pdf"):
+            assert central_pc.get(f"{path}/sheet.{extension}", headers=ee).status_code == 404
+    assert check_code(central_pc, ee, code).status_code == 404
+    assert central_pc.get(f"{session_path}/sheet.pdf").status_code == 401
+
+
+@pytest.mark.skipif(
+    not (WINDOWS_FONTS / "segoeui.ttf").is_file() and not (WINDOWS_FONTS / "arial.ttf").is_file(),
+    reason="needs Windows' fonts",
+)
+def test_pdf_sheets_print_every_name_as_typed_in_windows_own_font(tmp_path, clock, face_engine):
+    with machine(tmp_path / "with-fonts", clock, face_engine, sheet_fonts=WINDOWS_FONTS) as pc:
+        assert pc.post("/api/setup", json={"role": "central_pc"}).status_code == 201
+        hod = hod_of(pc, "CS")
+        semester = post(pc, "/api/semesters", CURRENT_SEMESTER, hod)["id"]
+        lecturer = add_lecturer(pc, hod, "Dr Adébáyọ̀ Ògúnlẹ̀kẹ́")
+        student = add_student(pc, hod, "ND/CS/24/004", "Ọlájídé Àjàyí")
+        run_course(pc, hod, semester, "COM 111", lecturer, [student])
+        path = f"/api/semesters/{semester}/attendance-summary"
+
+        text = pdf_text(sheet(pc, hod, path, "pdf").content)
+
+    assert unicodedata.normalize("NFC", "Ọlájídé Àjàyí") in unicodedata.normalize("NFC", text)

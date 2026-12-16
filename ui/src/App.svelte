@@ -39,6 +39,7 @@
   import SemesterCourses from "./views/SemesterCourses.svelte";
   import Semesters from "./views/Semesters.svelte";
   import Timetable from "./views/Timetable.svelte";
+  import VerificationCodes from "./views/VerificationCodes.svelte";
   import FaceEnrollmentView from "./views/FaceEnrollment.svelte";
   import Students from "./views/Students.svelte";
   import PinEntry from "./views/PinEntry.svelte";
@@ -199,6 +200,8 @@
         sessionId={screen.sessionId}
         onBack={() => go({ name: "class-sessions", department, semester })}
       />
+    {:else if screen.name === "verification-codes"}
+      <VerificationCodes onBack={home} />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}

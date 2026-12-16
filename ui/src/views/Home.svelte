@@ -2,7 +2,14 @@
   import type { DepartmentRef } from "../lib/api";
 
   export type Section =
-    "semesters" | "courses" | "lecturers" | "students" | "devices" | "session-files" | "attendance";
+    | "semesters"
+    | "courses"
+    | "lecturers"
+    | "students"
+    | "devices"
+    | "session-files"
+    | "attendance"
+    | "verification-codes";
 
   type Props = { department: DepartmentRef; onOpen: (section: Section) => void };
 
@@ -16,6 +23,11 @@
     { id: "devices", name: "Capture Devices", note: "Lecturers' laptops and Capture Packs" },
     { id: "session-files", name: "Session Files", note: "Class Sessions handed over from laptops" },
     { id: "attendance", name: "Attendance", note: "Attendance Rates and Exam Eligibility" },
+    {
+      id: "verification-codes",
+      name: "Verification Codes",
+      note: "Check an Attendance Sheet someone sent you",
+    },
   ];
 </script>
 

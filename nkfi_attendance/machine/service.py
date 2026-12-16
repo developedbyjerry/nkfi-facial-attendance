@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Literal
 
 from nkfi_attendance.db.database import Database
@@ -30,3 +31,16 @@ def set_up(db: Database, role: Role) -> None:
         conn.execute("INSERT INTO machine (key, value) VALUES ('role', ?)", (role,))
         if role == CENTRAL_PC:
             directory.create_departments(conn)
+
+
+def secret(db: Database, name: str) -> bytes:
+    """This machine's own random secret called `name`, made the first time it is asked for
+    and kept from then on. It never leaves the machine."""
+    key = f"secret:{name}"
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO machine (key, value) VALUES (?, ?)",
+            (key, secrets.token_hex(32)),
+        )
+        row = conn.execute("SELECT value FROM machine WHERE key = ?", (key,)).fetchone()
+    return bytes.fromhex(row["value"])
