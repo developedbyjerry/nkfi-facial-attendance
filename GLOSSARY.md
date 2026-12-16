@@ -99,11 +99,11 @@ One sitting of one **Course**, run by one **Lecturer**, with a date and start ti
 _Avoid_: Lecture, class, period, session (alone)
 
 **Void Class Session**:
-A **Class Session** the **HOD** has cancelled because it was opened by mistake. It counts toward no one's **Attendance Rate**.
+A **Class Session** the **HOD** has cancelled, with a reason, because it was opened by mistake. It stays on record but counts toward no one's **Attendance Rate**, and takes no more changes.
 _Avoid_: Deleted session, cancelled lecture
 
 **Paper Class Session**:
-A **Class Session** taken on a paper sheet because the **Capture Device** failed, which the **HOD** types in on the **Central PC**. All its Present marks are **Manual Marks**.
+A **Class Session** taken on a paper sheet because the **Capture Device** failed, which the **HOD** types in on the **Central PC**, with the reason. Every Present mark from the sheet is a **Manual Mark**. If the laptop handed over the part before it failed, the sheet finishes that Class Session and its scanned marks stay; otherwise the sheet is typed in alone, with no Capture Device.
 _Avoid_: Offline session, backup sheet
 
 **Attendance Mark**:
@@ -119,7 +119,7 @@ A Present **Attendance Mark** that a **Lecturer** sets by hand, with a reason an
 _Avoid_: Override, manual entry
 
 **Correction**:
-A change the **HOD** makes, with a reason, to an **Attendance Mark** in a closed **Class Session** on the **Central PC**. Every **Correction** is kept and shown on reports.
+A change the **HOD** makes, with a reason, to an **Attendance Mark** in a closed **Class Session** on the **Central PC**. The mark takes the new status; every **Correction** is kept, never changed or removed, and shown on reports.
 _Avoid_: Edit, amendment, override
 
 **Liveness Check**:
@@ -127,7 +127,7 @@ A test during scanning that the face belongs to a live person in front of the ca
 _Avoid_: Anti-spoofing (as a user-facing term)
 
 **Attendance Rate**:
-A **Student**'s Present **Attendance Marks** in a **Course**, divided by the non-void **Class Sessions** held for that course in the **Semester** on or after the day of their **Course Registration**, by the **Central PC**'s calendar: a Student registered at noon counts that morning's Class Session too.
+A **Student**'s Present **Attendance Marks** in a **Course**, after any **Corrections**, divided by the non-void **Class Sessions** held for that course in the **Semester** on or after the day of their **Course Registration**, by the **Central PC**'s calendar: a Student registered at noon counts that morning's Class Session too.
 _Avoid_: Attendance percentage, score
 
 **Exam Eligibility**:

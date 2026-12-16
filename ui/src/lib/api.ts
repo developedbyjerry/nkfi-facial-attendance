@@ -68,6 +68,7 @@ const FIELD_HELP: Record<string, string> = {
   new_pin: "A PIN is exactly 4 digits. Check it and try again.",
   code: "A course code looks like COM 111: letters, then three digits.",
   level: "Choose ND I or ND II.",
+  reason: "Give a reason: say in a few words what happened.",
 };
 
 function errorMessage(data: unknown, status: number): string {
@@ -496,13 +497,19 @@ export async function getSessionFile(sessionId: number): Promise<{ name: string;
  */
 export type TimingFlag = "clock_went_back" | "dated_after_import";
 
-/** A Class Session on the Central PC, imported from a Session File. */
+/** Why a Class Session was cancelled as opened by mistake, and when. */
+export type Void = { reason: string; voided_at: string };
+
+/**
+ * A Class Session in the Central PC's master record: imported from a Session File, or typed
+ * in from a paper sheet. A Paper Class Session typed in alone has no Capture Device.
+ */
 export type ImportedClassSession = {
   id: number;
   semester: { id: number; name: string };
   course: { id: number; code: string; title: string };
   lecturer: Lecturer;
-  capture_device: { id: number; name: string };
+  capture_device: { id: number; name: string } | null;
   opened_at: string;
   closed_at: string;
   outside_timetable: boolean;
@@ -512,9 +519,14 @@ export type ImportedClassSession = {
   marks: (Omit<AttendanceMark, "status" | "marked_at"> & {
     status: "present" | "absent";
     marked_at: string;
+    /** Typed in from a paper sheet: a Manual Mark the Lecturer didn't make on the laptop. */
+    on_paper: boolean;
   })[];
   clock_readings: { reading: "opened" | "marked" | "closed" | "saved"; at: string }[];
   timing_flags: TimingFlag[];
+  paper: boolean;
+  paper_reason: string | null;
+  void: Void | null;
 };
 
 export type ImportResult = { class_session: ImportedClassSession; already_imported: boolean };
@@ -542,7 +554,16 @@ export const listHandovers = () => api<Handover[]>("GET", "/api/session-files/ha
 // --- Attendance Rate and Exam Eligibility (#13) ----------------------------------------
 
 /** A Present mark a Lecturer set by hand, in the Class Session opened at `opened_at`. */
-export type ManualMarkNote = { opened_at: string; reason: string | null };
+export type ManualMarkNote = { opened_at: string; reason: string | null; paper: boolean };
+
+/** An HOD's change to one of the Student's marks, in the Class Session opened at `opened_at`. */
+export type CorrectionNote = {
+  opened_at: string;
+  status_before: MarkStatus;
+  status: MarkStatus;
+  reason: string;
+  corrected_at: string;
+};
 
 /**
  * One registered Student's attendance in a Course: the Class Sessions held on or after the
@@ -557,12 +578,16 @@ export type StudentAttendance = {
   attendance_rate: number | null;
   exam_eligible: boolean | null;
   manual_marks: ManualMarkNote[];
+  corrections: CorrectionNote[];
 };
 
 export type CourseAttendance = {
   course: { id: number; code: string; title: string };
   class_sessions: number;
   flagged_class_sessions: { id: number; opened_at: string; timing_flags: TimingFlag[] }[];
+  /** Counted in no one's Attendance Rate. */
+  void_class_sessions: ({ id: number; opened_at: string } & Void)[];
+  paper_class_sessions: { id: number; opened_at: string; reason: string }[];
   students: StudentAttendance[];
 };
 
@@ -580,3 +605,75 @@ export type AttendanceSummary = {
 
 export const getAttendanceSummary = (semesterId: number) =>
   api<AttendanceSummary>("GET", `/api/semesters/${semesterId}/attendance-summary`);
+
+// --- Corrections, Void and Paper Class Sessions (#14) ------------------------------------
+
+export type MarkStatus = "present" | "absent";
+
+/** An HOD's change to one Attendance Mark. Kept for good: none is ever changed or removed. */
+export type Correction = {
+  id: number;
+  student: MarkedStudent;
+  status_before: MarkStatus;
+  status: MarkStatus;
+  reason: string;
+  corrected_at: string;
+};
+
+export type HeldClassSession = ImportedClassSession & { corrections: Correction[] };
+
+/** One line of a Semester's Class Sessions in the master record. */
+export type HeldClassSessionLine = {
+  id: number;
+  course: { id: number; code: string; title: string };
+  opened_at: string;
+  present: number;
+  expected: number;
+  timing_flags: TimingFlag[];
+  paper: boolean;
+  void: Void | null;
+  corrections: number;
+};
+
+const heldPath = (sessionId: number) => `/api/held-class-sessions/${sessionId}`;
+
+export const listHeldClassSessions = (semesterId: number) =>
+  api<HeldClassSessionLine[]>("GET", `/api/semesters/${semesterId}/held-class-sessions`);
+
+export const getHeldClassSession = (sessionId: number) =>
+  api<HeldClassSession>("GET", heldPath(sessionId));
+
+export const correctMark = (
+  sessionId: number,
+  studentId: number,
+  status: MarkStatus,
+  reason: string,
+) =>
+  api<Correction>("POST", `${heldPath(sessionId)}/corrections`, {
+    student_id: studentId,
+    status,
+    reason,
+  });
+
+export const voidClassSession = (sessionId: number, reason: string) =>
+  api<HeldClassSession>("POST", `${heldPath(sessionId)}/void`, { reason });
+
+/** Type in the paper sheet of a Class Session whose laptop failed part-way. */
+export const finishOnPaper = (sessionId: number, presentStudentIds: number[], reason: string) =>
+  api<HeldClassSession>("POST", `${heldPath(sessionId)}/paper`, {
+    present_student_ids: presentStudentIds,
+    reason,
+  });
+
+export type PaperSheet = {
+  course_id: number;
+  /** ISO-8601 instants. */
+  opened_at: string;
+  closed_at: string;
+  present_student_ids: number[];
+  reason: string;
+};
+
+/** A Paper Class Session typed in alone, when the laptop's marks are lost. */
+export const enterPaperClassSession = (semesterId: number, sheet: PaperSheet) =>
+  api<HeldClassSession>("POST", `/api/semesters/${semesterId}/paper-class-sessions`, sheet);

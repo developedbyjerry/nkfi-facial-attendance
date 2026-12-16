@@ -28,7 +28,7 @@ from nkfi_attendance.devices.service import PackContents, PackCourseRun, PackStu
 from nkfi_attendance.face.engine import FaceEngine
 from nkfi_attendance.face.liveness import LivenessChecks, Progress
 from nkfi_attendance.face.matcher import MatchRules, match
-from nkfi_attendance.timetable.service import DAYS
+from nkfi_attendance.timetable import service as timetable
 
 
 class NotOffered(Exception):
@@ -156,26 +156,10 @@ def offered_courses(pack: PackContents, now: datetime) -> list[PackCourseRun]:
     return [c for c in pack.courses if c.starts_on <= today <= c.ends_on]
 
 
-# A Lecturer opening a Class Session this soon before a Lecture Slot is opening that lecture.
-EARLY_MINUTES = 15
-
-
 def timetabled_now(run: PackCourseRun, now: datetime) -> bool:
     """Whether one of the Course's Lecture Slots is under way on this laptop's clock, or
-    starts within EARLY_MINUTES."""
-    local = now.astimezone()
-    minute = local.hour * 60 + local.minute
-    return any(
-        local.weekday() < len(DAYS)  # nothing is timetabled on a Sunday
-        and slot.day == DAYS[local.weekday()]
-        and _minutes(slot.starts_at) - EARLY_MINUTES <= minute < _minutes(slot.ends_at)
-        for slot in run.lecture_slots
-    )
-
-
-def _minutes(clock_time: str) -> int:
-    hours, minutes = clock_time.split(":")
-    return int(hours) * 60 + int(minutes)
+    starts within timetable.EARLY_MINUTES."""
+    return timetable.timetabled_at(run.lecture_slots, now)
 
 
 def _local_date(now: datetime) -> date:

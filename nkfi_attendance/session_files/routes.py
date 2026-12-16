@@ -77,7 +77,9 @@ def imported_json(session: service.ImportedClassSession) -> dict[str, object]:
             "title": session.course.title,
         },
         "lecturer": {"id": session.lecturer.id, "name": session.lecturer.name},
-        "capture_device": device_json(session.capture_device),
+        "capture_device": (
+            None if session.capture_device is None else device_json(session.capture_device)
+        ),
         "opened_at": session.opened_at.isoformat(),
         "closed_at": session.closed_at.isoformat(),
         "outside_timetable": session.outside_timetable,
@@ -95,12 +97,22 @@ def imported_json(session: service.ImportedClassSession) -> dict[str, object]:
                 "marked_at": m.marked_at.isoformat(),
                 "method": m.method,
                 "reason": m.manual_reason,
+                "on_paper": m.on_paper,
             }
             for m in session.marks
         ],
         "clock_readings": service.readings_json(list(session.clock_readings)),
         "timing_flags": list(session.timing_flags),
+        "paper": session.paper is not None,
+        "paper_reason": None if session.paper is None else session.paper.reason,
+        "void": void_json(session.void),
     }
+
+
+def void_json(void: service.Void | None) -> dict[str, str] | None:
+    if void is None:
+        return None
+    return {"reason": void.reason, "voided_at": void.voided_at.isoformat()}
 
 
 @router.get("/session-files/handovers")

@@ -71,7 +71,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("AttendanceSummary", () => {
   it("shows each Student's Attendance Rate and flags those without Exam Eligibility", async () => {
     centralPcAnswers([200, SUMMARY]);
-    render(AttendanceSummary, { semester: SEMESTER, onBack: vi.fn() });
+    render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });
 
     const ngozi = (await screen.findByText("Ngozi Eze")).closest("li") as HTMLElement;
     expect(within(ngozi).getByText("3 of 4, 75%")).toBeTruthy();
@@ -85,7 +85,7 @@ describe("AttendanceSummary", () => {
 
   it("shows Manual Marks with their reasons, and Class Sessions with Timing Flags", async () => {
     centralPcAnswers([200, SUMMARY]);
-    render(AttendanceSummary, { semester: SEMESTER, onBack: vi.fn() });
+    render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });
 
     const ngozi = (await screen.findByText("Ngozi Eze")).closest("li") as HTMLElement;
     expect(
@@ -98,10 +98,10 @@ describe("AttendanceSummary", () => {
 
   it("says when a Course has no Students registered", async () => {
     centralPcAnswers([200, SUMMARY]);
-    render(AttendanceSummary, { semester: SEMESTER, onBack: vi.fn() });
+    render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });
 
     expect(await screen.findByText("No Students registered on COM 112.")).toBeTruthy();
-    expect(screen.getByText("0 Class Sessions imported.")).toBeTruthy();
+    expect(screen.getByText("0 Class Sessions on record.")).toBeTruthy();
   });
 
   it("shows the Department's own Students on Courses other Departments teach them", async () => {
@@ -131,7 +131,7 @@ describe("AttendanceSummary", () => {
         ],
       },
     ]);
-    render(AttendanceSummary, { semester: SEMESTER, onBack: vi.fn() });
+    render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });
 
     const other = await screen.findByRole("region", { name: "GNS 101 Use of English I" });
     expect(within(other).getByText(/Taught by General Studies in GNS First/)).toBeTruthy();
