@@ -2,7 +2,7 @@
   import type { DepartmentRef } from "../lib/api";
 
   export type Section =
-    "semesters" | "courses" | "lecturers" | "students" | "devices" | "session-files";
+    "semesters" | "courses" | "lecturers" | "students" | "devices" | "session-files" | "attendance";
 
   type Props = { department: DepartmentRef; onOpen: (section: Section) => void };
 
@@ -15,6 +15,7 @@
     { id: "students", name: "Students", note: "Matric Numbers and Face Enrollment" },
     { id: "devices", name: "Capture Devices", note: "Lecturers' laptops and Capture Packs" },
     { id: "session-files", name: "Session Files", note: "Class Sessions handed over from laptops" },
+    { id: "attendance", name: "Attendance", note: "Attendance Rates and Exam Eligibility" },
   ];
 </script>
 
@@ -30,20 +31,3 @@
     </li>
   {/each}
 </ul>
-
-<h2 class="coming">Coming next</h2>
-<ul class="register upcoming" aria-label="Coming next">
-  <li>
-    <span class="line-name">Attendance and Exam Eligibility</span><span class="line-note">
-      Next update
-    </span>
-  </li>
-</ul>
-
-<style>
-  .coming {
-    margin: 2.5rem 0 0.5rem;
-    font-size: 1.1rem;
-    color: var(--muted);
-  }
-</style>

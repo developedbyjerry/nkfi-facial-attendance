@@ -538,3 +538,38 @@ export type Handover = {
 };
 
 export const listHandovers = () => api<Handover[]>("GET", "/api/session-files/handovers");
+
+// --- Attendance Rate and Exam Eligibility (#13) ----------------------------------------
+
+/** A Present mark a Lecturer set by hand, in the Class Session opened at `opened_at`. */
+export type ManualMarkNote = { opened_at: string; reason: string | null };
+
+/**
+ * One registered Student's attendance in a Course: the Class Sessions held on or after the
+ * date of their Course Registration, and how many they were Present at. The rate and Exam
+ * Eligibility are null until a Class Session counts.
+ */
+export type StudentAttendance = {
+  student: { id: number; matric_number: string; name: string; department: string };
+  registered_at: string;
+  class_sessions: number;
+  present: number;
+  attendance_rate: number | null;
+  exam_eligible: boolean | null;
+  manual_marks: ManualMarkNote[];
+};
+
+export type CourseAttendance = {
+  course: { id: number; code: string; title: string };
+  class_sessions: number;
+  flagged_class_sessions: { id: number; opened_at: string; timing_flags: TimingFlag[] }[];
+  students: StudentAttendance[];
+};
+
+export type AttendanceSummary = {
+  semester: { id: number; name: string };
+  courses: CourseAttendance[];
+};
+
+export const getAttendanceSummary = (semesterId: number) =>
+  api<AttendanceSummary>("GET", `/api/semesters/${semesterId}/attendance-summary`);
