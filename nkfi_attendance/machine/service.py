@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import sqlite3
 from typing import Literal
 
 from nkfi_attendance.db.database import Database
@@ -19,8 +20,13 @@ class AlreadySetUp(Exception):
 
 def get_role(db: Database) -> str | None:
     with db.connect() as conn:
-        row = conn.execute("SELECT value FROM machine WHERE key = 'role'").fetchone()
-    return row["value"] if row else None
+        return role_in(conn)
+
+
+def role_in(conn: sqlite3.Connection) -> str | None:
+    """The role recorded in a database, such as a backup being restored."""
+    row = conn.execute("SELECT value FROM machine WHERE key = 'role'").fetchone()
+    return row[0] if row else None
 
 
 def set_up(db: Database, role: Role) -> None:

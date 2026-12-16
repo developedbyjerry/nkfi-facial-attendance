@@ -1,10 +1,14 @@
 <script lang="ts">
-  import { errorText, setUpMachine, type Role } from "../lib/api";
+  import FileField from "../components/FileField.svelte";
+  import TextField from "../components/TextField.svelte";
+  import { errorText, restoreBackup, setUpMachine, type Role } from "../lib/api";
   import { say } from "../lib/notice.svelte";
 
   let { onDone }: { onDone: (role: Role) => void } = $props();
 
   let busy = $state(false);
+  let backup = $state<File | null>(null);
+  let recoveryKey = $state("");
 
   const DONE: Record<Role, string> = {
     central_pc: "This computer is now the Central PC. Each HOD can now set their PIN.",
@@ -18,6 +22,23 @@
       await setUpMachine(role);
       say(DONE[role]);
       onDone(role);
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function restore(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    busy = true;
+    try {
+      if (!backup) throw new Error("Choose the newest backup file on the USB drive.");
+      await restoreBackup(backup, recoveryKey);
+      say(
+        "Backup restored. This computer is now the Central PC, with every record. Each HOD logs in with their usual PIN.",
+      );
+      onDone("central_pc");
     } catch (error) {
       say(errorText(error), "error");
     } finally {
@@ -60,6 +81,25 @@
   </li>
 </ul>
 
+<form class="entry restore" onsubmit={restore}>
+  <h2>Replacing a broken Central PC?</h2>
+  <p class="hint">
+    Restore the newest backup from the USB Backup Drive instead of starting afresh. You need the
+    Recovery Key that was written down when backups were set up.
+  </p>
+  <FileField id="backup-file" label="Backup file" accept=".nkfibackup" bind:file={backup} />
+  <TextField
+    id="recovery-key"
+    label="Recovery Key"
+    placeholder="ABCD-EFGH-IJKL-MNOP-QRST-UVWX"
+    spellcheck={false}
+    bind:value={recoveryKey}
+  />
+  <div class="actions">
+    <button type="submit" disabled={busy}>Restore backup and make this the Central PC</button>
+  </div>
+</form>
+
 <style>
   .institute {
     display: flex;
@@ -79,6 +119,10 @@
     font-size: 1.15rem;
     line-height: 1.35;
     color: var(--navy);
+  }
+
+  .restore {
+    margin-top: 2.5rem;
   }
 
   .roles .line-detail {

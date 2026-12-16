@@ -12,6 +12,6 @@ Power and internet at NKFI are unreliable, so attendance can't depend on any net
 
 ## Consequences
 
-The Central PC is a single point of failure, so it backs up automatically each day to a USB drive. Any Supabase copy is optional, and face data is encrypted before it leaves the PC, or left out entirely. Session File timing is checked at import, and suspicious times are flagged for the HOD rather than rejected.
+The Central PC is a single point of failure, so it backs up automatically to a USB drive at the Backup Interval the HOD chooses (ADR-0008). Any Supabase copy is optional, and face data is encrypted before it leaves the PC, or left out entirely. Session File timing is checked at import, and suspicious times are flagged for the HOD rather than rejected.
 
 The Central PC hears from a laptop only through the Session Files it hands over (#12). So each Session File carries a random identity for its Class Session, which makes a second import a no-op even if the laptop is registered again, and lists every Class Session closed on that laptop so far. A Class Session that never reaches the Central PC shows as not handed over once a later Session File from the same laptop is imported; the last one closed is unknown until it arrives. So the HOD also sees when each laptop last handed a Session File over, and which have never done so.

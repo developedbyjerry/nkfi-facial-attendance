@@ -11,7 +11,7 @@ from nkfi_attendance.deps import get_clock, get_face_engine
 from nkfi_attendance.devices.keystore import PlainKeyStore
 from nkfi_attendance.face.liveness import LivenessRules
 from nkfi_attendance.face.matcher import MatchRules
-from tests.fakes import FakeClock, FakeFaceEngine
+from tests.fakes import FakeClock, FakeFaceEngine, FakeOffsite
 
 TEST_SCRYPT_COST = 2**4
 
@@ -26,6 +26,11 @@ def face_engine() -> FakeFaceEngine:
     return FakeFaceEngine()
 
 
+@pytest.fixture
+def offsite() -> FakeOffsite:
+    return FakeOffsite()
+
+
 def machine(
     data_dir: Path,
     clock: FakeClock,
@@ -33,18 +38,25 @@ def machine(
     liveness_rules: LivenessRules | None = None,
     match_rules: MatchRules | None = None,
     sheet_fonts: Path | None = None,
+    offsite: FakeOffsite | None = None,
 ) -> TestClient:
     """One machine's app, sharing the test's clock and Face Engine. Cheap PIN hashing, no
     waiting for the disk and no font embedded in PDFs keep the suite fast; test_access covers
-    the production settings, test_devices covers Windows DPAPI, and test_reports the font."""
+    the production settings, test_devices covers Windows DPAPI, and test_reports the font.
+    The backup timer doesn't run on its own: test_backup calls its check() on the fake clock,
+    and an Off-site Copy uploads before the request returns."""
     app = create_app(
         data_dir=data_dir,
+        clock=clock,
         scrypt_cost=TEST_SCRYPT_COST,
         durable_writes=False,
         key_store=PlainKeyStore(),
         liveness_rules=liveness_rules,
         match_rules=match_rules,
         sheet_fonts=sheet_fonts,
+        backup_check_seconds=None,
+        offsite=offsite or FakeOffsite(),
+        offsite_in_background=False,
     )
     app.dependency_overrides[get_clock] = lambda: clock
     app.dependency_overrides[get_face_engine] = lambda: face_engine
@@ -52,8 +64,8 @@ def machine(
 
 
 @pytest.fixture
-def client(tmp_path, clock, face_engine) -> Iterator[TestClient]:
-    with machine(tmp_path, clock, face_engine) as c:
+def client(tmp_path, clock, face_engine, offsite) -> Iterator[TestClient]:
+    with machine(tmp_path, clock, face_engine, offsite=offsite) as c:
         yield c
 
 

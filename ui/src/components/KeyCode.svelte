@@ -1,19 +1,22 @@
 <!--
-  A Key Code shown once, in the boxed style of PIN entry, for the HOD to copy onto paper.
-  The dash is drawn between the boxes; it never needs typing.
+  A code for the HOD to copy onto paper, such as a Key Code or the Recovery Key, in the boxed
+  style of PIN entry. The dash is drawn between the boxes; it never needs typing.
 -->
 <script lang="ts">
-  let { code }: { code: string } = $props();
+  let { code, label = "Key Code" }: { code: string; label?: string } = $props();
 
   const groups = $derived(code.split("-"));
 </script>
 
-<p class="key-code" aria-label={`Key Code ${code.split("").join(" ")}`}>
+<p class="key-code" aria-label={`${label} ${code.split("").join(" ")}`}>
   {#each groups as group, g (g)}
-    {#if g > 0}<span class="dash" aria-hidden="true">–</span>{/if}
-    {#each group.split("") as character, i (i)}
-      <span class="box" aria-hidden="true">{character}</span>
-    {/each}
+    <!-- A group never breaks across lines; a long code wraps between groups. -->
+    <span class="group">
+      {#if g > 0}<span class="dash" aria-hidden="true">–</span>{/if}
+      {#each group.split("") as character, i (i)}
+        <span class="box" aria-hidden="true">{character}</span>
+      {/each}
+    </span>
   {/each}
 </p>
 
@@ -24,6 +27,12 @@
     align-items: center;
     gap: 0.4rem;
     margin: 0;
+  }
+
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
   }
 
   .box {

@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from nkfi_attendance.db.migrate import migrate
+from nkfi_attendance.db.migrate import migrate, migrations
+
+
+class NotADatabase(Exception):
+    pass
+
+
+class NewerSchema(Exception):
+    """The database's bytes come from a newer version of the app than this one."""
 
 
 class Database:
@@ -37,3 +45,40 @@ class Database:
                 yield conn
         finally:
             conn.close()
+
+    def dump(self) -> bytes:
+        """The whole database as one consistent file's bytes, taken while the app runs."""
+        copy = sqlite3.connect(":memory:")
+        try:
+            with self.connect() as conn:
+                conn.backup(copy)
+            return copy.serialize()
+        finally:
+            copy.close()
+
+    def replace_with(self, dumped: bytes, accept: Callable[[sqlite3.Connection], None]) -> None:
+        """Make the database a copy of `dumped`, brought up to this version's schema.
+        `accept` sees the copy first and raises to refuse it. Raise NotADatabase or
+        NewerSchema if it can't be used."""
+        copy = sqlite3.connect(":memory:")
+        try:
+            try:
+                copy.deserialize(dumped)
+                [check] = copy.execute("PRAGMA quick_check").fetchone()
+                version: int = copy.execute("PRAGMA user_version").fetchone()[0]
+            except sqlite3.DatabaseError:
+                raise NotADatabase from None
+            if check != "ok":
+                raise NotADatabase
+            if version > len(migrations()):
+                raise NewerSchema
+            migrate(copy)
+            copy.row_factory = sqlite3.Row
+            accept(copy)
+            target = sqlite3.connect(self.path)
+            try:
+                copy.backup(target)
+            finally:
+                target.close()
+        finally:
+            copy.close()
