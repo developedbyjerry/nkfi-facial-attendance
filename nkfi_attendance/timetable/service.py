@@ -15,7 +15,8 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from typing import Literal, Protocol
 
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.directory import service as directory
@@ -34,6 +35,40 @@ class SlotTimes:
     day: Day
     starts_at: str
     ends_at: str
+
+
+class Timed(Protocol):
+    """Anything that falls weekly like a Lecture Slot, such as one carried in a Capture Pack."""
+
+    @property
+    def day(self) -> str: ...
+    @property
+    def starts_at(self) -> str: ...
+    @property
+    def ends_at(self) -> str: ...
+
+
+# A Class Session opened this soon before a Lecture Slot is opening that lecture.
+EARLY_MINUTES = 15
+
+
+def timetabled_at(slots: Iterable[Timed], at: datetime) -> bool:
+    """Whether one of the slots is under way at `at` on the local clock, or starts within
+    EARLY_MINUTES. A Class Session opened at no such time is Outside the Timetable, unless
+    its Course has no slots at all."""
+    local = at.astimezone()
+    minute = local.hour * 60 + local.minute
+    return any(
+        local.weekday() < len(DAYS)  # nothing is timetabled on a Sunday
+        and slot.day == DAYS[local.weekday()]
+        and _minutes(slot.starts_at) - EARLY_MINUTES <= minute < _minutes(slot.ends_at)
+        for slot in slots
+    )
+
+
+def _minutes(clock_time: str) -> int:
+    hours, minutes = clock_time.split(":")
+    return int(hours) * 60 + int(minutes)
 
 
 @dataclass  # not frozen: Python sets an exception's __traceback__

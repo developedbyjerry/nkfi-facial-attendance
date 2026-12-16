@@ -1,6 +1,6 @@
 <!--
   On the Central PC: a Semester's Attendance Rates and Exam Eligibility, Course by Course,
-  counted from the Class Sessions imported so far.
+  counted from the Class Sessions on record so far, imported or typed in from paper.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -12,14 +12,15 @@
     type CourseAttendance,
     type Semester,
   } from "../lib/api";
+  import { correctionText } from "../lib/corrections";
   import { formatDateTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
   import { eligibilityText, rateText } from "../lib/reports";
   import { timingFlagsText } from "../lib/sessionFiles";
 
-  type Props = { semester: Semester; onBack: () => void };
+  type Props = { semester: Semester; onFix: () => void; onBack: () => void };
 
-  let { semester, onBack }: Props = $props();
+  let { semester, onFix, onBack }: Props = $props();
 
   let summary = $state<AttendanceSummary | null>(null);
 
@@ -32,18 +33,21 @@
   function courseSummaryText(course: CourseAttendance): string {
     const sessions =
       course.class_sessions === 1 ? "1 Class Session" : `${course.class_sessions} Class Sessions`;
-    if (course.students.length === 0) return `${sessions} imported.`;
+    if (course.students.length === 0) return `${sessions} on record.`;
     const short = course.students.filter((s) => s.exam_eligible === false).length;
-    return `${sessions} imported. ${short} of ${course.students.length} Students not eligible.`;
+    return `${sessions} on record. ${short} of ${course.students.length} Students not eligible.`;
   }
 </script>
 
 <button type="button" class="quiet back" onclick={onBack}>Back to Attendance</button>
 <h1>{semester.name}</h1>
 <p class="lede">
-  A Student's Attendance Rate counts the Class Sessions imported since the day of their Course
+  A Student's Attendance Rate counts the Class Sessions on record since the day of their Course
   Registration. Exam Eligibility needs 75%.
 </p>
+<div class="actions top">
+  <button type="button" onclick={onFix}>Correct, void or type in Class Sessions</button>
+</div>
 
 {#snippet courseAttendance(attendance: CourseAttendance, key: string, taughtBy: string | null)}
   <section class="course" aria-labelledby={key}>
@@ -60,6 +64,17 @@
         )}
       </p>
     {/each}
+    {#each attendance.void_class_sessions as voided (voided.id)}
+      <p class="void" role="note">
+        Void, the Class Session of {formatDateTime(voided.opened_at)}: {voided.reason}. It counts
+        for no one.
+      </p>
+    {/each}
+    {#each attendance.paper_class_sessions as paper (paper.id)}
+      <p class="paper" role="note">
+        On paper, the Class Session of {formatDateTime(paper.opened_at)}: {paper.reason}.
+      </p>
+    {/each}
     {#if attendance.students.length === 0}
       <p class="empty">No Students registered on {attendance.course.code}.</p>
     {:else}
@@ -73,8 +88,15 @@
               {row.student.name}<span class="line-detail">{row.student.matric_number}</span>
               {#each row.manual_marks as manual (manual.opened_at)}
                 <span class="line-detail manual">
-                  Manual Mark {formatDateTime(manual.opened_at)}: {manual.reason ??
-                    "no reason given"}
+                  {manual.paper ? "Manual Mark on paper" : "Manual Mark"}
+                  {formatDateTime(manual.opened_at)}: {manual.reason ?? "no reason given"}
+                </span>
+              {/each}
+              {#each row.corrections as correction (correction.corrected_at)}
+                <span class="line-detail corrected">
+                  Corrected {formatDateTime(correction.opened_at)}, {correctionText(
+                    correction,
+                  )}{correction.void ? " (Class Session voided since)" : ""}
                 </span>
               {/each}
             </span>
@@ -161,5 +183,21 @@
 
   .manual {
     font-style: italic;
+  }
+
+  .corrected {
+    color: var(--red-ink);
+  }
+
+  .top {
+    margin: -1rem 0 2rem;
+  }
+
+  .void,
+  .paper {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-left: 6px solid var(--navy);
+    background: var(--sheet);
   }
 </style>

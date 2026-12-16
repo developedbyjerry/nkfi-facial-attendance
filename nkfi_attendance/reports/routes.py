@@ -30,7 +30,19 @@ def student_json(row: service.StudentAttendance) -> dict[str, object]:
         "attendance_rate": None if rate is None else float(rate),
         "exam_eligible": row.exam_eligible,
         "manual_marks": [
-            {"opened_at": m.opened_at.isoformat(), "reason": m.reason} for m in row.manual_marks
+            {"opened_at": m.opened_at.isoformat(), "reason": m.reason, "paper": m.paper}
+            for m in row.manual_marks
+        ],
+        "corrections": [
+            {
+                "opened_at": c.opened_at.isoformat(),
+                "status_before": c.status_before,
+                "status": c.status,
+                "reason": c.reason,
+                "corrected_at": c.corrected_at.isoformat(),
+                "void": c.void,
+            }
+            for c in row.corrections
         ],
     }
 
@@ -46,6 +58,18 @@ def course_json(c: service.CourseAttendance) -> dict[str, object]:
                 "timing_flags": list(f.timing_flags),
             }
             for f in c.flagged
+        ],
+        "void_class_sessions": [
+            {
+                "id": v.id,
+                "opened_at": v.opened_at.isoformat(),
+                "reason": v.reason,
+                "voided_at": v.voided_at.isoformat(),
+            }
+            for v in c.void
+        ],
+        "paper_class_sessions": [
+            {"id": p.id, "opened_at": p.opened_at.isoformat(), "reason": p.reason} for p in c.paper
         ],
         "students": [student_json(s) for s in c.students],
     }

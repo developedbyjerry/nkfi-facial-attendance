@@ -6,8 +6,9 @@ Class Sessions they were expected at: every one held on or after the date of the
 Registration, both dates read on the Central PC's local clock, so a Student registered at
 noon counts that morning's Class Session too. Exam Eligibility needs a rate of at least 75%.
 
-Only imported Class Sessions count: one still on a laptop isn't in the master record yet.
-Void Class Sessions (#14) are to drop out in session_files.held_class_sessions.
+Only Class Sessions in the master record count: imported, or typed in from paper. One still
+on a laptop isn't there yet. A Void Class Session counts for no one; the summary lists it
+apart, with the Paper Class Sessions and each Student's Corrections, for the HOD to see.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
 
+from nkfi_attendance.class_sessions.service import Status
+from nkfi_attendance.corrections import service as corrections
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.directory import service as directory
 from nkfi_attendance.directory.service import Course, Semester, Student
@@ -30,6 +33,32 @@ class ManualMark:
 
     opened_at: datetime  # of its Class Session
     reason: str | None
+    paper: bool  # typed in from a Paper Class Session's sheet
+
+
+@dataclass(frozen=True)
+class StudentCorrection:
+    opened_at: datetime  # of its Class Session
+    status_before: Status
+    status: Status
+    reason: str
+    corrected_at: datetime
+    void: bool  # its Class Session was voided since, so it counts for no one
+
+
+@dataclass(frozen=True)
+class VoidNote:
+    id: int
+    opened_at: datetime
+    reason: str
+    voided_at: datetime
+
+
+@dataclass(frozen=True)
+class PaperNote:
+    id: int
+    opened_at: datetime
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -46,6 +75,7 @@ class StudentAttendance:
     class_sessions: int  # those counted for this Student
     present: int
     manual_marks: tuple[ManualMark, ...]
+    corrections: tuple[StudentCorrection, ...]
 
     @property
     def attendance_rate(self) -> Fraction | None:
@@ -62,8 +92,10 @@ class StudentAttendance:
 @dataclass(frozen=True)
 class CourseAttendance:
     course: Course
-    class_sessions: int
+    class_sessions: int  # not void
     flagged: tuple[FlaggedClassSession, ...]  # for the HOD to judge
+    void: tuple[VoidNote, ...]
+    paper: tuple[PaperNote, ...]
     students: tuple[StudentAttendance, ...]
 
 
@@ -92,6 +124,7 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
     held = session_files.held_class_sessions(db, department, semester_id)
     courses = tuple(
         _course_attendance(
+            db,
             run.course,
             held,
             directory.list_course_registrations(db, department, semester_id, run.course.id),
@@ -103,6 +136,7 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
             directory.get_department(db, elsewhere.course.department),
             elsewhere.semester,
             _course_attendance(
+                db,
                 elsewhere.course,
                 # Read on behalf of the Department that runs the Course: its master record.
                 session_files.held_class_sessions(
@@ -117,24 +151,40 @@ def semester_summary(db: Database, department: str, semester_id: int) -> Semeste
 
 
 def _course_attendance(
+    db: Database,
     course: Course,
     held: list[session_files.HeldClassSession],
     registrations: list[directory.CourseRegistration],
 ) -> CourseAttendance:
-    sessions = [h for h in held if h.course_id == course.id]
+    of_course = [h for h in held if h.course_id == course.id]
+    sessions = [h for h in of_course if h.void is None]
     flagged = tuple(
         FlaggedClassSession(h.id, h.opened_at, h.timing_flags) for h in sessions if h.timing_flags
     )
-    students = tuple(_student_attendance(r, sessions) for r in registrations)
-    return CourseAttendance(course, len(sessions), flagged, students)
+    void = tuple(
+        VoidNote(h.id, h.opened_at, h.void.reason, h.void.voided_at)
+        for h in of_course
+        if h.void is not None
+    )
+    paper = tuple(
+        PaperNote(h.id, h.opened_at, h.paper.reason) for h in sessions if h.paper is not None
+    )
+    # Every Correction stays on reports, even in a Class Session voided afterwards.
+    made = corrections.corrections_of(db, [s.id for s in of_course])
+    students = tuple(_student_attendance(r, of_course, made) for r in registrations)
+    return CourseAttendance(course, len(sessions), flagged, void, paper, students)
 
 
 def _student_attendance(
-    registration: directory.CourseRegistration, sessions: list[session_files.HeldClassSession]
+    registration: directory.CourseRegistration,
+    of_course: list[session_files.HeldClassSession],
+    made: list[corrections.Correction],
 ) -> StudentAttendance:
+    """Void Class Sessions count for no one, but their Corrections still show."""
     student = registration.student
     registered_on = registration.registered_at.astimezone().date()
-    counted = [s for s in sessions if s.opened_at.astimezone().date() >= registered_on]
+    expected = [s for s in of_course if s.opened_at.astimezone().date() >= registered_on]
+    counted = [s for s in expected if s.void is None]
     present = 0
     manual: list[ManualMark] = []
     for session in counted:
@@ -143,7 +193,20 @@ def _student_attendance(
                 continue
             present += 1
             if mark.method == "manual":
-                manual.append(ManualMark(session.opened_at, mark.manual_reason))
+                manual.append(ManualMark(session.opened_at, mark.manual_reason, mark.on_paper))
+    expected_by_id = {s.id: s for s in expected}
+    corrected = tuple(
+        StudentCorrection(
+            expected_by_id[c.class_session_id].opened_at,
+            c.status_before,
+            c.status,
+            c.reason,
+            c.corrected_at,
+            expected_by_id[c.class_session_id].void is not None,
+        )
+        for c in made
+        if c.student.id == student.id and c.class_session_id in expected_by_id
+    )
     return StudentAttendance(
-        student, registration.registered_at, len(counted), present, tuple(manual)
+        student, registration.registered_at, len(counted), present, tuple(manual), corrected
     )

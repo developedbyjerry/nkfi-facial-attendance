@@ -80,7 +80,7 @@
       {last.course.title}
     </h2>
     <p class="hint">
-      {last.lecturer.name} on {last.capture_device.name}, {last.semester.name}. Opened {formatDateTime(
+      {last.lecturer.name} on {last.capture_device?.name}, {last.semester.name}. Opened {formatDateTime(
         last.opened_at,
       )}, closed {formatTime(last.closed_at)}. {last.present} of {last.expected} Students Present.
       {#if last.outside_timetable}A make-up Class Session, outside the Timetable.{/if}

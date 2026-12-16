@@ -89,6 +89,7 @@ def test_a_closed_class_session_reaches_the_central_pc_with_its_marks_and_clock_
             "marked_at": "2027-01-11T08:05:00+00:00",
             "method": "matched",
             "reason": None,
+            "on_paper": False,
         },
         {
             "student": {
@@ -100,6 +101,7 @@ def test_a_closed_class_session_reaches_the_central_pc_with_its_marks_and_clock_
             "marked_at": "2027-01-11T09:30:00+00:00",
             "method": None,
             "reason": None,
+            "on_paper": False,
         },
         {
             "student": {
@@ -111,6 +113,7 @@ def test_a_closed_class_session_reaches_the_central_pc_with_its_marks_and_clock_
             "marked_at": "2027-01-11T08:10:00+00:00",
             "method": "manual",
             "reason": "Camera can't see her",
+            "on_paper": False,
         },
     ]
     assert session["clock_readings"] == [

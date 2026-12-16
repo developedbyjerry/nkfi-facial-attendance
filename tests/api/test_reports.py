@@ -219,7 +219,7 @@ def test_manual_marks_are_shown_with_their_reasons(central_pc, hod, capture_devi
     com111 = course_in(summary(central_pc, hod, lecture["semester"]), "COM 111")
 
     assert row_of(com111, lecture["kemi"])["manual_marks"] == [
-        {"opened_at": held["opened_at"], "reason": "Camera can't see them"}
+        {"opened_at": held["opened_at"], "reason": "Camera can't see them", "paper": False}
     ]
     assert row_of(com111, lecture["ngozi"])["manual_marks"] == []
 

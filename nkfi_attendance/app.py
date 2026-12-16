@@ -14,6 +14,7 @@ from nkfi_attendance.access.routes import router as access_router
 from nkfi_attendance.access.service import DEFAULT_SCRYPT_COST
 from nkfi_attendance.class_sessions.routes import router as class_sessions_router
 from nkfi_attendance.clock import Clock, SystemClock
+from nkfi_attendance.corrections.routes import router as corrections_router
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import get_face_engine
 from nkfi_attendance.devices.keystore import KeyStore, default_key_store
@@ -92,6 +93,7 @@ def create_app(
     app.include_router(timetable_router)
     app.include_router(session_files_router)
     app.include_router(reports_router)
+    app.include_router(corrections_router)
 
     # Registered last, so every /api route above takes precedence.
     if (ui_dir / "index.html").is_file():

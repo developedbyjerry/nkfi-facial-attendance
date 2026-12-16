@@ -30,6 +30,7 @@ const IMPORTED: ImportedClassSession = {
       marked_at: local(11, 9, 5),
       method: "manual",
       reason: "Camera can't see her",
+      on_paper: false,
     },
     {
       student: { id: 2, matric_number: "ND/CS/24/002", name: "Ibrahim Sani" },
@@ -37,10 +38,14 @@ const IMPORTED: ImportedClassSession = {
       marked_at: "2027-01-11T09:30:00+00:00",
       method: null,
       reason: null,
+      on_paper: false,
     },
   ],
   clock_readings: [],
   timing_flags: ["clock_went_back"],
+  paper: false,
+  paper_reason: null,
+  void: null,
 };
 
 const BELLOS_LAPTOP: Handover = {

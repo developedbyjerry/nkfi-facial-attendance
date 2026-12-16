@@ -15,6 +15,7 @@ second import of it change nothing. Suspicious timing is a Timing Flag, never a 
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -181,12 +182,30 @@ class FileClassSession:
 
 
 @dataclass(frozen=True)
+class Paper:
+    """A Class Session taken on a paper sheet because the Capture Device failed: why, and
+    when the HOD typed the sheet in."""
+
+    reason: str
+    entered_at: datetime
+
+
+@dataclass(frozen=True)
+class Void:
+    """A Class Session the HOD cancelled because it was opened by mistake."""
+
+    reason: str
+    voided_at: datetime
+
+
+@dataclass(frozen=True)
 class ImportedMark:
     student: Student
     status: Status
     marked_at: datetime
     method: Method | None
     manual_reason: str | None
+    on_paper: bool  # typed in from a paper sheet
 
 
 @dataclass(frozen=True)
@@ -195,7 +214,7 @@ class ImportedClassSession:
     semester: directory.Semester
     course: directory.Course
     lecturer: Lecturer
-    capture_device: CaptureDevice
+    capture_device: CaptureDevice | None  # None: a Paper Class Session typed in alone
     opened_at: datetime
     closed_at: datetime
     outside_timetable: bool
@@ -203,6 +222,8 @@ class ImportedClassSession:
     clock_readings: tuple[tuple[Reading, datetime], ...]
     timing_flags: tuple[TimingFlag, ...]
     marks: tuple[ImportedMark, ...]
+    paper: Paper | None
+    void: Void | None
 
     @property
     def expected(self) -> int:
@@ -421,6 +442,7 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
     semesters = {s.id: s for s in directory.list_semesters(db, department)}
     courses = {c.id: c for c in directory.list_courses(db, department)}
     capture_devices = {d.id: d for d in devices.list_devices(db, department)}
+    device_id = row["capture_device_id"]
     imported_marks = [
         ImportedMark(
             directory.get_student(db, m["student_id"]),
@@ -428,6 +450,7 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
             datetime.fromisoformat(m["marked_at"]),
             m["method"],
             m["manual_reason"],
+            bool(m["on_paper"]),
         )
         for m in marks
     ]
@@ -436,7 +459,7 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
         semesters[row["semester_id"]],
         courses[row["course_id"]],
         directory.own_lecturer(db, department, row["lecturer_id"]),
-        capture_devices[row["capture_device_id"]],
+        None if device_id is None else capture_devices[device_id],
         datetime.fromisoformat(row["opened_at"]),
         datetime.fromisoformat(row["closed_at"]),
         bool(row["outside_timetable"]),
@@ -447,7 +470,21 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
         ),
         _timing_flags_of(row),
         tuple(sorted(imported_marks, key=lambda m: (m.student.matric_number, m.student.id))),
+        _paper_of(row),
+        _void_of(row),
     )
+
+
+def _paper_of(row: sqlite3.Row) -> Paper | None:
+    if row["paper_reason"] is None:
+        return None
+    return Paper(row["paper_reason"], datetime.fromisoformat(row["paper_entered_at"]))
+
+
+def _void_of(row: sqlite3.Row) -> Void | None:
+    if row["void_reason"] is None:
+        return None
+    return Void(row["void_reason"], datetime.fromisoformat(row["voided_at"]))
 
 
 @dataclass(frozen=True)
@@ -508,22 +545,28 @@ class HeldMark:
     status: Status
     method: Method | None
     manual_reason: str | None
+    on_paper: bool
 
 
 @dataclass(frozen=True)
 class HeldClassSession:
-    """An imported Class Session as attendance counts it: when it was held, its Timing
-    Flags and its Attendance Marks, without the names a report doesn't need."""
+    """A Class Session in the master record as attendance counts it: when it was held, its
+    Timing Flags, whether it was void or on paper, and its Attendance Marks as they stand
+    after any Corrections, without the names a report doesn't need."""
 
     id: int
     course_id: int
     opened_at: datetime
     timing_flags: tuple[TimingFlag, ...]
     marks: tuple[HeldMark, ...]
+    paper: Paper | None
+    void: Void | None
 
 
 def held_class_sessions(db: Database, department: str, semester_id: int) -> list[HeldClassSession]:
-    """Every Class Session of the Department's Semester imported so far, oldest first."""
+    """Every Class Session of the Department's Semester in the master record so far,
+    imported or typed in from paper, void ones too, oldest first. Callers counting
+    attendance skip the void ones."""
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT * FROM central_class_sessions WHERE department = ? AND semester_id = ?"
@@ -539,7 +582,9 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
     by_session: dict[int, list[HeldMark]] = {}
     for m in marks:
         by_session.setdefault(m["class_session_id"], []).append(
-            HeldMark(m["student_id"], m["status"], m["method"], m["manual_reason"])
+            HeldMark(
+                m["student_id"], m["status"], m["method"], m["manual_reason"], bool(m["on_paper"])
+            )
         )
     return [
         HeldClassSession(
@@ -548,6 +593,148 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
             datetime.fromisoformat(r["opened_at"]),
             _timing_flags_of(r),
             tuple(by_session.get(r["id"], ())),
+            _paper_of(r),
+            _void_of(r),
         )
         for r in rows
     ]
+
+
+# --- Changing the master record (#14) ------------------------------------------------------
+# The corrections module decides what may change; these write it, each inside the caller's
+# transaction.
+
+
+@dataclass(frozen=True)
+class HeldState:
+    paper: bool
+    void: bool
+    paper_only: bool  # typed in from its sheet alone, with no Capture Device
+
+
+def held_state(conn: sqlite3.Connection, department: str, session_id: int) -> HeldState:
+    """Whether the Department's Class Session is on paper or void. Raise directory.NotFound
+    for one outside the Department."""
+    row = conn.execute(
+        "SELECT paper_reason, void_reason, capture_device_id FROM central_class_sessions"
+        " WHERE id = ? AND department = ?",
+        (session_id, department),
+    ).fetchone()
+    if row is None:
+        raise directory.NotFound
+    return HeldState(
+        row["paper_reason"] is not None,
+        row["void_reason"] is not None,
+        row["capture_device_id"] is None,
+    )
+
+
+def mark_status(conn: sqlite3.Connection, session_id: int, student_id: int) -> Status:
+    """A Student's Attendance Mark in the Class Session as it stands. Raise
+    directory.NotFound if they have none there."""
+    row = conn.execute(
+        "SELECT status FROM central_attendance_marks WHERE class_session_id = ? AND student_id = ?",
+        (session_id, student_id),
+    ).fetchone()
+    if row is None:
+        raise directory.NotFound
+    return row["status"]
+
+
+def set_mark_status(
+    conn: sqlite3.Connection, session_id: int, student_id: int, status: Status
+) -> None:
+    """A Correction's new status. How the mark was first made stays as it was."""
+    conn.execute(
+        "UPDATE central_attendance_marks SET status = ?"
+        " WHERE class_session_id = ? AND student_id = ?",
+        (status, session_id, student_id),
+    )
+
+
+def mark_by_hand(
+    conn: sqlite3.Connection, session_id: int, student_id: int, reason: str, at: datetime
+) -> None:
+    """A Present mark the HOD makes in a Class Session with no laptop: a Manual Mark."""
+    conn.execute(
+        "UPDATE central_attendance_marks"
+        " SET status = 'present', method = 'manual', manual_reason = ?, marked_at = ?"
+        " WHERE class_session_id = ? AND student_id = ?",
+        (reason, at.isoformat(), session_id, student_id),
+    )
+
+
+def mark_on_paper(
+    conn: sqlite3.Connection, session_id: int, student_id: int, reason: str, at: datetime
+) -> None:
+    """An Absent mark the paper sheet shows Present: now a Manual Mark."""
+    conn.execute(
+        "UPDATE central_attendance_marks"
+        " SET status = 'present', method = 'manual', manual_reason = ?, marked_at = ?,"
+        " on_paper = 1"
+        " WHERE class_session_id = ? AND student_id = ?",
+        (reason, at.isoformat(), session_id, student_id),
+    )
+
+
+def set_paper(conn: sqlite3.Connection, session_id: int, reason: str, at: datetime) -> None:
+    conn.execute(
+        "UPDATE central_class_sessions SET paper_reason = ?, paper_entered_at = ? WHERE id = ?",
+        (reason, at.isoformat(), session_id),
+    )
+
+
+def set_void(conn: sqlite3.Connection, session_id: int, reason: str, at: datetime) -> None:
+    conn.execute(
+        "UPDATE central_class_sessions SET void_reason = ?, voided_at = ? WHERE id = ?",
+        (reason, at.isoformat(), session_id),
+    )
+
+
+@dataclass(frozen=True)
+class PaperClassSession:
+    """A Class Session typed in from its paper sheet alone, with no Capture Device."""
+
+    semester_id: int
+    course_id: int
+    lecturer_id: int
+    opened_at: datetime
+    closed_at: datetime
+    outside_timetable: bool
+    present: frozenset[int]
+    absent: frozenset[int]
+    reason: str
+
+
+def insert_paper(
+    conn: sqlite3.Connection, department: str, paper: PaperClassSession, now: datetime
+) -> int:
+    """Add a Paper Class Session to the master record: the sheet's Present marks are Manual
+    Marks with its reason, and the rest Absent."""
+    session_id: int = conn.execute(
+        "INSERT INTO central_class_sessions (uid, department, capture_device_id, semester_id,"
+        " course_id, lecturer_id, opened_at, closed_at, outside_timetable, clock_readings,"
+        " imported_at, clock_went_back, dated_after_import, paper_reason, paper_entered_at)"
+        " VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, '[]', ?, 0, 0, ?, ?) RETURNING id",
+        (
+            secrets.token_hex(16),
+            department,
+            paper.semester_id,
+            paper.course_id,
+            paper.lecturer_id,
+            paper.opened_at.isoformat(),
+            paper.closed_at.isoformat(),
+            paper.outside_timetable,
+            now.isoformat(),
+            paper.reason,
+            now.isoformat(),
+        ),
+    ).fetchone()["id"]
+    closed = paper.closed_at.isoformat()
+    conn.executemany(
+        "INSERT INTO central_attendance_marks (class_session_id, student_id, status,"
+        " marked_at, method, manual_reason, on_paper) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(session_id, s, "present", closed, "manual", paper.reason, 1) for s in paper.present]
+        + [(session_id, s, "absent", closed, None, None, 0) for s in paper.absent],
+    )
+    return session_id

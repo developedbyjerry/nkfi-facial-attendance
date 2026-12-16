@@ -27,11 +27,13 @@
   import CaptureDevice from "./views/CaptureDevice.svelte";
   import CaptureDevices from "./views/CaptureDevices.svelte";
   import ClassSessionView from "./views/ClassSession.svelte";
+  import ClassSessions from "./views/ClassSessions.svelte";
   import ChangePin from "./views/ChangePin.svelte";
   import Departments from "./views/Departments.svelte";
   import Courses from "./views/Courses.svelte";
   import Home, { type Section } from "./views/Home.svelte";
   import LecturerPin from "./views/LecturerPin.svelte";
+  import HeldClassSession from "./views/HeldClassSession.svelte";
   import Lecturers from "./views/Lecturers.svelte";
   import Registrations from "./views/Registrations.svelte";
   import SemesterCourses from "./views/SemesterCourses.svelte";
@@ -58,6 +60,13 @@
     | { name: "registrations"; department: DepartmentRef; semester: Semester; course: Course }
     | { name: "timetable"; department: DepartmentRef; semester: Semester }
     | { name: "attendance-summary"; department: DepartmentRef; semester: Semester }
+    | { name: "class-sessions"; department: DepartmentRef; semester: Semester }
+    | {
+        name: "held-class-session";
+        department: DepartmentRef;
+        semester: Semester;
+        sessionId: number;
+      }
     | {
         name: "face-enrollment";
         department: DepartmentRef;
@@ -171,9 +180,24 @@
         onBack={home}
       />
     {:else if screen.name === "attendance-summary"}
+      {@const semester = screen.semester}
       <AttendanceSummary
-        semester={screen.semester}
+        {semester}
+        onFix={() => go({ name: "class-sessions", department, semester })}
         onBack={() => go({ name: "attendance", department })}
+      />
+    {:else if screen.name === "class-sessions"}
+      {@const semester = screen.semester}
+      <ClassSessions
+        {semester}
+        onOpen={(sessionId) => go({ name: "held-class-session", department, semester, sessionId })}
+        onBack={() => go({ name: "attendance-summary", department, semester })}
+      />
+    {:else if screen.name === "held-class-session"}
+      {@const semester = screen.semester}
+      <HeldClassSession
+        sessionId={screen.sessionId}
+        onBack={() => go({ name: "class-sessions", department, semester })}
       />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
