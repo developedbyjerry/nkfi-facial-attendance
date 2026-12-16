@@ -191,3 +191,23 @@ _Avoid_: Report file, printout, export (alone)
 **Verification Code**:
 A short code on every **Attendance Sheet**, ten letters and digits shown as `XXXXX-XXXXX`, computed from everything the sheet says with a secret only the **Central PC** holds. The **HOD** types it on the Central PC to see the sheet as the record has it now: the code matches while the record still says what the sheet said, and stops matching once the record changes, by a **Correction**, say. Exporting the same sheet again gives the same code.
 _Avoid_: Hash, signature, checksum (as user-facing terms)
+
+**Backup**:
+An encrypted copy of the whole **Central PC** record, written as a `.nkfibackup` file to the **Backup Drive** once each **Backup Interval**, or when the **HOD** chooses Back up now. Only the **Recovery Key** opens it. Restoring one sets up a fresh Central PC with every record, **HOD PINs** and **Device Keys** included. The newest five are kept on the drive.
+_Avoid_: Export, snapshot, sync, copy (alone)
+
+**Backup Drive**:
+The USB drive, and the folder on it, that **Backups** are written to. Any **HOD** chooses it for the whole **Central PC**, which warns every HOD when it isn't plugged in.
+_Avoid_: Flash, external disk, backup location
+
+**Backup Interval**:
+How often a **Backup** falls due: every day, week, two weeks or 30 days, counted in days on the **Central PC**'s clock from the last one. It has no set hour: the Central PC backs up when the app starts and every few minutes while it runs, so a backup missed while the power was off is made as soon as the PC is back on. Each HOD is warned once a backup is a day past due.
+_Avoid_: Schedule, frequency, backup time
+
+**Recovery Key**:
+Twenty-four letters and digits in groups of four, made once on the **Central PC**, that encrypt and open every **Backup** it makes. The **HOD** writes it on paper and keeps it apart from the **Backup Drive**. It is restored along with the record, so later Backups open with the same key.
+_Avoid_: Password, passphrase, Key Code, Device Key
+
+**Off-site Copy**:
+The optional copy of the newest **Backup**, already encrypted, uploaded to a Supabase Storage bucket whenever a Backup is made and the **Central PC** has internet. It never holds anything the Backup didn't encrypt, and the app works fully without it.
+_Avoid_: Cloud backup, sync, upload (alone)

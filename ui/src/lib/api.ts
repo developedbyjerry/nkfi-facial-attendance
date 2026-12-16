@@ -30,9 +30,12 @@ export class ApiError extends Error {
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
-/** A file's bytes sent as they are, rather than as JSON. */
+/** A file's bytes sent as they are, rather than as JSON, with any headers they need. */
 class FileBody {
-  constructor(readonly data: Blob) {}
+  constructor(
+    readonly data: Blob,
+    readonly headers: Record<string, string> = {},
+  ) {}
 }
 
 /** One request with the HOD's login; a refusal becomes an ApiError. */
@@ -41,6 +44,7 @@ async function request(method: Method, path: string, body?: unknown): Promise<Re
   const headers: Record<string, string> = {
     "Content-Type": file ? "application/octet-stream" : "application/json",
   };
+  if (file) Object.assign(headers, body.headers);
   const token = hodToken.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(path, {
@@ -754,3 +758,52 @@ export type CheckedSheet = {
 
 export const checkVerificationCode = (code: string) =>
   api<CheckedSheet>("GET", `/api/attendance-sheets/${encodeURIComponent(code.trim())}`);
+
+// --- Backups (#17) ----------------------------------------------------------------------
+
+export type BackupInterval = "daily" | "weekly" | "fortnightly" | "monthly";
+
+export type BackupWarning =
+  "not_set_up" | "drive_missing" | "never_backed_up" | "overdue" | "offsite_failed";
+
+/** Where backups go, how they went lately, and what the HOD should be warned about. */
+export type BackupStatus = {
+  settings: { folder: string; interval: BackupInterval } | null;
+  /** The Off-site Copy's Supabase address and bucket; its key is never sent back. */
+  offsite: { url: string; bucket: string } | null;
+  drive_present: boolean;
+  last_backup: Backup | null;
+  last_attempt: {
+    attempted_at: string;
+    problem: "drive_missing" | "write_failed" | null;
+    offsite: "copied" | "failed" | null;
+  } | null;
+  /** The local date the next backup falls due; null until backups are set up. */
+  next_due_on: string | null;
+  warnings: BackupWarning[];
+};
+
+export type Backup = { made_at: string; file_name: string };
+
+export const getBackupStatus = () => api<BackupStatus>("GET", "/api/backup");
+
+export const setBackupSettings = (folder: string, interval: BackupInterval) =>
+  api<null>("PUT", "/api/backup/settings", { folder, interval });
+
+export const backUpNow = () => api<Backup>("POST", "/api/backups");
+
+export const getRecoveryKey = () =>
+  api<{ recovery_key: string }>("GET", "/api/backup/recovery-key");
+
+export const setOffsite = (url: string, bucket: string, key: string) =>
+  api<null>("PUT", "/api/backup/offsite", { url, bucket, key });
+
+export const removeOffsite = () => api<null>("DELETE", "/api/backup/offsite");
+
+/** On a fresh machine: make it the Central PC a backup came from. */
+export const restoreBackup = (file: Blob, recoveryKey: string) =>
+  api<{ role: Role }>(
+    "POST",
+    "/api/restore",
+    new FileBody(file, { "X-Recovery-Key": recoveryKey }),
+  );

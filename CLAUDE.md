@@ -5,7 +5,7 @@ Offline facial attendance for the Nigeria-Korea Friendship Institute, Lokoja. On
 ## Ground rules
 
 - **Offline at runtime.** Everything the app uses ships inside it: no CDN, web fonts, telemetry or update checks. Fonts are Windows system fonts. Downloads happen only in developer scripts (`scripts/fetch_models.py`).
-- **Localhost only.** The server binds to `127.0.0.1`. Data leaves a machine only as a file the user carries (Session File, Capture Pack, export, backup).
+- **Localhost only.** The server binds to `127.0.0.1`. Data leaves a machine only as a file the user carries (Session File, Capture Pack, export, backup). The one exception is the opt-in Off-site Copy, the already-encrypted backup uploaded to Supabase (ADR-0008).
 - **The Central PC is the master record** (ADR-0001). A Capture Device's data becomes official only when its Session File is imported.
 - **Every face-model call goes through `FaceEngine`** (ADR-0002), and every stored vector records its `model_version`.
 - **The repo is public.** Commit only synthetic data. Real face photos stay in `test_images/`, attendance in `data/`, and model files in `face/models/`. All three are git-ignored. PINs and secrets never appear in code, logs or error messages.

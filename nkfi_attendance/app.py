@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -12,6 +14,9 @@ from starlette.types import Scope
 
 from nkfi_attendance.access.routes import router as access_router
 from nkfi_attendance.access.service import DEFAULT_SCRYPT_COST
+from nkfi_attendance.backup.offsite import OffsiteFactory, SupabaseStorage
+from nkfi_attendance.backup.routes import router as backup_router
+from nkfi_attendance.backup.service import BackupTimer
 from nkfi_attendance.class_sessions.routes import router as class_sessions_router
 from nkfi_attendance.clock import Clock, SystemClock
 from nkfi_attendance.corrections.routes import router as corrections_router
@@ -70,8 +75,16 @@ def create_app(
     liveness_rules: LivenessRules | None = None,
     sheet_fonts: Path | None = WINDOWS_FONTS,
     ui_dir: Path = UI_DIR,
+    backup_check_seconds: float | None = 300,
+    offsite: OffsiteFactory = SupabaseStorage,
 ) -> FastAPI:
-    app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.backup_timer.start()
+        yield
+        app.state.backup_timer.stop()
+
+    app = FastAPI(title="NKFI Attendance", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.db = Database(data_dir / "attendance.db", durable=durable_writes)
     app.state.clock = clock or SystemClock()
     app.state.face_engine = face_engine or NoFaceEngine()
@@ -82,6 +95,9 @@ def create_app(
     app.state.opened_packs = OpenedPacks()
     app.state.liveness_checks = LivenessChecks(liveness_rules or LivenessRules())
     app.state.sheet_fonts = sheet_fonts
+    app.state.backup_timer = BackupTimer(
+        app.state.db, app.state.clock, offsite, every_seconds=backup_check_seconds
+    )
 
     @app.get("/api/health")
     def health(engine: FaceEngine = Depends(get_face_engine)):
@@ -97,6 +113,7 @@ def create_app(
     app.include_router(session_files_router)
     app.include_router(reports_router)
     app.include_router(corrections_router)
+    app.include_router(backup_router)
 
     # Registered last, so every /api route above takes precedence.
     if (ui_dir / "index.html").is_file():

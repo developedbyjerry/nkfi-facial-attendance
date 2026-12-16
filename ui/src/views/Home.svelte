@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { DepartmentRef } from "../lib/api";
+  import { onMount } from "svelte";
+
+  import { getBackupStatus, type DepartmentRef } from "../lib/api";
+  import { backupWarnings } from "../lib/backups";
 
   export type Section =
     | "semesters"
@@ -9,7 +12,8 @@
     | "devices"
     | "session-files"
     | "attendance"
-    | "verification-codes";
+    | "verification-codes"
+    | "backups";
 
   type Props = { department: DepartmentRef; onOpen: (section: Section) => void };
 
@@ -28,11 +32,30 @@
       name: "Verification Codes",
       note: "Check an Attendance Sheet someone sent you",
     },
+    { id: "backups", name: "Backups", note: "USB Backup Drive and Recovery Key" },
   ];
+
+  /** What every HOD is warned about backups, as the Central PC is one record for all. */
+  let warnings = $state<string[]>([]);
+
+  onMount(() => {
+    getBackupStatus()
+      .then((status) => (warnings = backupWarnings(status)))
+      .catch(() => (warnings = [])); // the sections still work; Backups says what's wrong
+  });
 </script>
 
 <h1>{department.name}</h1>
 <p class="lede">You're logged in as this Department's HOD.</p>
+{#if warnings.length > 0}
+  <section class="backup-warning" role="alert" aria-labelledby="backup-warning-title">
+    <h2 id="backup-warning-title">Backups need you</h2>
+    {#each warnings as warning (warning)}
+      <p>{warning}</p>
+    {/each}
+    <button type="button" onclick={() => onOpen("backups")}>Open Backups</button>
+  </section>
+{/if}
 <ul class="register">
   {#each sections as section (section.id)}
     <li>
@@ -43,3 +66,20 @@
     </li>
   {/each}
 </ul>
+
+<style>
+  .backup-warning {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    margin: 0 0 1.5rem;
+    padding: 0.9rem 1.1rem;
+    border-left: 6px solid var(--red);
+    background: var(--red-wash);
+  }
+
+  .backup-warning h2,
+  .backup-warning p {
+    margin: 0;
+  }
+</style>

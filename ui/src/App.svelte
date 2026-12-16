@@ -24,6 +24,7 @@
   import { say } from "./lib/notice.svelte";
   import Attendance from "./views/Attendance.svelte";
   import AttendanceSummary from "./views/AttendanceSummary.svelte";
+  import Backups from "./views/Backups.svelte";
   import CaptureDevice from "./views/CaptureDevice.svelte";
   import CaptureDevices from "./views/CaptureDevices.svelte";
   import ClassSessionView from "./views/ClassSession.svelte";
@@ -202,6 +203,8 @@
       />
     {:else if screen.name === "verification-codes"}
       <VerificationCodes onBack={home} />
+    {:else if screen.name === "backups"}
+      <Backups onBack={home} />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}

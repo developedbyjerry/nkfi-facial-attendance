@@ -1,9 +1,10 @@
-"""Test doubles injected at the app's seams: the Face Engine and the clock."""
+"""Test doubles injected at the app's seams: the Face Engine, the clock and Supabase."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from nkfi_attendance.backup.offsite import OffsiteSettings, OffsiteUnreachable
 from nkfi_attendance.face.engine import FaceObservation
 
 
@@ -31,3 +32,22 @@ class FakeFaceEngine:
 
     def observe(self, frame: bytes) -> FaceObservation:
         return self._frames.get(frame, FaceObservation.no_face(self.model_version))
+
+
+class FakeOffsite:
+    """Stands in for Supabase Storage: keeps what each backup's Off-site Copy uploaded, or
+    fails like a PC with no internet once `offline` is set."""
+
+    def __init__(self) -> None:
+        self.uploads: dict[str, bytes] = {}
+        self.settings: list[OffsiteSettings] = []
+        self.offline = False
+
+    def __call__(self, settings: OffsiteSettings) -> FakeOffsite:
+        self.settings.append(settings)
+        return self
+
+    def upload(self, name: str, content: bytes) -> None:
+        if self.offline:
+            raise OffsiteUnreachable
+        self.uploads[name] = content
