@@ -465,3 +465,76 @@ export const setManualMark = (sessionId: number, studentId: number, reason: stri
 
 export const closeClassSession = (sessionId: number) =>
   api<ClassSession>("POST", `/api/class-sessions/${sessionId}/close`);
+
+// --- Session Files (#12) -------------------------------------------------------------------
+
+/** A Class Session closed on this laptop, in brief, ready to save as a Session File. */
+export type ClosedClassSession = {
+  id: number;
+  course: { code: string; title: string };
+  opened_at: string;
+  closed_at: string;
+  present: number;
+  expected: number;
+};
+
+/** On the Capture Device: its closed Class Sessions, newest first. */
+export const closedClassSessions = () =>
+  api<ClosedClassSession[]>("GET", "/api/class-sessions/closed");
+
+/** On the Capture Device: a closed Class Session's signed Session File, and its file name. */
+export async function getSessionFile(sessionId: number): Promise<{ name: string; file: Blob }> {
+  const res = await request("GET", `/api/class-sessions/${sessionId}/session-file`);
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "class-session.nkfisession";
+  return { name, file: await res.blob() };
+}
+
+/**
+ * Suspicious timing, flagged at import rather than refused: the laptop's clock went back
+ * (say after a power cut), or the Class Session is dated after it was imported.
+ */
+export type TimingFlag = "clock_went_back" | "dated_after_import";
+
+/** A Class Session on the Central PC, imported from a Session File. */
+export type ImportedClassSession = {
+  id: number;
+  semester: { id: number; name: string };
+  course: { id: number; code: string; title: string };
+  lecturer: Lecturer;
+  capture_device: { id: number; name: string };
+  opened_at: string;
+  closed_at: string;
+  outside_timetable: boolean;
+  imported_at: string;
+  present: number;
+  expected: number;
+  marks: (Omit<AttendanceMark, "status" | "marked_at"> & {
+    status: "present" | "absent";
+    marked_at: string;
+  })[];
+  clock_readings: { reading: "opened" | "marked" | "closed" | "saved"; at: string }[];
+  timing_flags: TimingFlag[];
+};
+
+export type ImportResult = { class_session: ImportedClassSession; already_imported: boolean };
+
+export const importSessionFile = (file: Blob) =>
+  api<ImportResult>("POST", "/api/session-files", new FileBody(file));
+
+/**
+ * A Capture Device not revoked: when a Session File from it was last imported (null if
+ * never), and its closed Class Sessions not imported yet, as its Session Files tell.
+ */
+export type Handover = {
+  capture_device: { id: number; name: string };
+  lecturer: Lecturer;
+  last_imported_at: string | null;
+  class_sessions: {
+    course: { code: string; title: string };
+    opened_at: string;
+    closed_at: string;
+  }[];
+};
+
+export const listHandovers = () => api<Handover[]>("GET", "/api/session-files/handovers");

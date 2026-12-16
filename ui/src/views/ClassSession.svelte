@@ -27,6 +27,7 @@
   import { countText, scanNotice, students, type ScanNotice } from "../lib/classSessions";
   import { formatDateTime, formatTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
+  import { handoverText, saveSessionFile } from "../lib/sessionFiles";
 
   let { session: start, onDone }: { session: ClassSession; onDone: () => void } = $props();
 
@@ -156,6 +157,20 @@
     }
   }
 
+  /** The Session File saved for this Class Session, once saved. */
+  let saved = $state<string | null>(null);
+
+  async function save(): Promise<void> {
+    busy = true;
+    try {
+      saved = await saveSessionFile(session.id);
+    } catch (error) {
+      say(errorText(error), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
   async function close(): Promise<void> {
     busy = true;
     try {
@@ -279,7 +294,11 @@
 
 <div class="actions">
   {#if !isOpen}
-    <button type="button" onclick={onDone}>Back to this laptop</button>
+    <button type="button" onclick={save} disabled={busy}>Save Session File</button>
+    <button type="button" class="quiet" onclick={onDone}>Back to this laptop</button>
+    {#if saved}
+      <p class="hint saved" role="status">{handoverText(saved)}</p>
+    {/if}
   {:else if confirming}
     <p class="hint confirm">
       Closing marks {students(unmarked)} Absent. A closed Class Session can't be opened again on this

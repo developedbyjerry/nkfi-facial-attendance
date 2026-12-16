@@ -172,4 +172,32 @@ describe("ClassSession", () => {
 
     expect(screen.getByRole("heading", { name: "Is this Kemi Ajayi?" })).toBeTruthy();
   });
+
+  it("saves a closed Class Session's Session File, ready for the Central PC", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response("{}", {
+          headers: {
+            "Content-Disposition": 'attachment; filename="COM111-2027-01-11-0900.nkfisession"',
+          },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:session", revokeObjectURL: vi.fn() });
+    render(ClassSession, {
+      session: { ...OPEN, closed_at: "2027-01-11T08:50:00+00:00" },
+      onDone: vi.fn(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Save Session File" }));
+
+    expect(
+      await screen.findByText(/saved COM111-2027-01-11-0900.nkfisession. Copy it to a USB stick/),
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith("/api/class-sessions/4/session-file", expect.anything());
+    const link = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(link.download).toBe("COM111-2027-01-11-0900.nkfisession");
+    click.mockRestore();
+  });
 });

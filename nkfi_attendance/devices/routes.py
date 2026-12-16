@@ -9,6 +9,7 @@ from nkfi_attendance.access.service import Access
 from nkfi_attendance.clock import Clock
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import (
+    KEY_UNREADABLE,
     current_department,
     get_access,
     get_clock,
@@ -181,11 +182,7 @@ async def load_pack(request: Request, db: Db, store: Store, clock: ClockDep):
             409, "Install this laptop's Device Key first, then load its Capture Pack"
         ) from None
     except service.KeyUnreadable:
-        raise HTTPException(
-            409,
-            "Windows won't unlock this laptop's Device Key for this Windows account. Ask the"
-            " HOD to register the laptop again, then install the new Device Key",
-        ) from None
+        raise HTTPException(409, KEY_UNREADABLE) from None
     except service.DamagedPack:
         raise HTTPException(
             422,

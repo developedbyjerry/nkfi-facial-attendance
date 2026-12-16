@@ -38,6 +38,7 @@
   import FaceEnrollmentView from "./views/FaceEnrollment.svelte";
   import Students from "./views/Students.svelte";
   import PinEntry from "./views/PinEntry.svelte";
+  import SessionFiles from "./views/SessionFiles.svelte";
   import Setup from "./views/Setup.svelte";
 
   type Screen =
@@ -159,6 +160,8 @@
       <Courses {department} onBack={home} />
     {:else if screen.name === "devices"}
       <CaptureDevices onBack={home} />
+    {:else if screen.name === "session-files"}
+      <SessionFiles onBack={home} />
     {:else if screen.name === "lecturers"}
       <Lecturers onBack={home} />
     {:else if screen.name === "students"}

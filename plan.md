@@ -54,7 +54,7 @@ nkfi-facial-attendance/
 │   ├── devices/                   # #8 Device Registry, Device Key, Capture Pack (ADR-0003); opening the loaded pack (#9)
 │   ├── class_sessions/            # #9 Class Session, Attendance Mark; uncertain matches, Manual Mark (#11)
 │   ├── timetable/                 # #28 Lecture Slots per Semester; their clash rules
-│   ├── session_files/             # (later, #12) Session File export and handover
+│   ├── session_files/             # #12 Session File: saved and signed on a laptop, imported on the Central PC
 │   ├── corrections/               # (later, #14) Correction, Void and Paper Class Sessions
 │   ├── reports/                   # (later, #13, #15) Attendance Rate, Exam Eligibility, Excel/PDF, Verification Codes
 │   ├── backup/                    # (later, #17) daily USB backup and restore
@@ -116,7 +116,7 @@ Dependency rules:
 | #9 ✅ | Run a Class Session | `class_sessions/`, `face/matcher.py`, `devices/` (the pack carries the Lecturer PIN's hash) |
 | #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
 | #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
-| #12 | Session File handover | `session_files/` |
+| #12 ✅ | Session File handover | `session_files/`, `class_sessions/` (each Class Session's identity), `devices/crypto.py` (the signing key), `views/SessionFiles.svelte` |
 | #13 | Attendance Rate, Exam Eligibility | `reports/` |
 | #14 | Corrections, Void and Paper Class Sessions | `corrections/` |
 | #15 | Excel/PDF exports, Verification Codes | `reports/` |
