@@ -22,7 +22,7 @@
   import { correctionText, statusText } from "../lib/corrections";
   import { formatDateTime, formatTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
-  import { timingFlagText } from "../lib/sessionFiles";
+  import { paperDuplicateText, timingFlagText } from "../lib/sessionFiles";
 
   type Props = { sessionId: number; onBack: () => void };
 
@@ -128,6 +128,11 @@
   {#each session.timing_flags as flag (flag)}
     <p class="flag" role="note">Timing flagged: {timingFlagText(flag)}</p>
   {/each}
+  {#if session.paper_duplicate_of}
+    <p class="flag" role="note">
+      Paper Duplicate: {paperDuplicateText(session.paper_duplicate_of)}
+    </p>
+  {/if}
 
   <ul class="register">
     {#each session.marks as mark (mark.student.id)}
@@ -240,13 +245,11 @@
   .flag,
   .paper {
     margin: 0 0 1rem;
-    padding: 0.75rem 1rem;
-    border-left: 6px solid var(--red);
-    background: var(--red-wash);
   }
 
   .paper {
-    border-left-color: var(--navy);
+    padding: 0.75rem 1rem;
+    border-left: 6px solid var(--navy);
     background: var(--sheet);
   }
 

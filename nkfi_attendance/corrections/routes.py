@@ -10,7 +10,7 @@ from nkfi_attendance.clock import Clock
 from nkfi_attendance.corrections import service
 from nkfi_attendance.db.database import Database
 from nkfi_attendance.deps import current_department, get_clock, get_db, not_found
-from nkfi_attendance.session_files.models import imported_json, void_json
+from nkfi_attendance.session_files.models import imported_json, paper_duplicate_json, void_json
 
 router = APIRouter(prefix="/api", tags=["corrections"])
 
@@ -102,6 +102,7 @@ def list_held(semester_id: int, department: HodDepartment, db: Db):
             "timing_flags": list(s.held.timing_flags),
             "paper": s.held.paper is not None,
             "void": void_json(s.held.void),
+            "paper_duplicate_of": paper_duplicate_json(s.held.paper_duplicate_of),
             "corrections": s.corrections,
         }
         for s in found

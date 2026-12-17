@@ -9,7 +9,9 @@ signed with an HMAC from the Device Key (ADR-0003).
 On the Central PC, the HOD imports it: the signature must check out against a Capture Device
 registered in their Department and not revoked. The Class Session's own identity makes a
 second import of it change nothing. Suspicious timing is a Timing Flag, never a refusal
-(ADR-0001): the HOD judges a clock reset after a power cut apart from back-dating.
+(ADR-0001): the HOD judges a clock reset after a power cut apart from back-dating. Nor is a
+Class Session whose lecture was already typed in from its paper sheet alone refused: it is a
+Paper Duplicate, shown until the HOD voids one of the two.
 """
 
 from __future__ import annotations
@@ -199,6 +201,16 @@ class Void:
 
 
 @dataclass(frozen=True)
+class PaperDuplicate:
+    """The Paper Class Session, typed in alone, of the same lecture as an imported Class
+    Session: same Course and Semester, at times that overlap. Neither is void."""
+
+    id: int
+    opened_at: datetime
+    closed_at: datetime
+
+
+@dataclass(frozen=True)
 class ImportedMark:
     student: Student
     status: Status
@@ -224,6 +236,7 @@ class ImportedClassSession:
     marks: tuple[ImportedMark, ...]
     paper: Paper | None
     void: Void | None
+    paper_duplicate_of: PaperDuplicate | None
 
     @property
     def expected(self) -> int:
@@ -439,6 +452,11 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
         marks = conn.execute(
             "SELECT * FROM central_attendance_marks WHERE class_session_id = ?", (session_id,)
         ).fetchall()
+        of_course = conn.execute(
+            "SELECT * FROM central_class_sessions"
+            " WHERE department = ? AND semester_id = ? AND course_id = ?",
+            (department, row["semester_id"], row["course_id"]),
+        ).fetchall()
     semesters = {s.id: s for s in directory.list_semesters(db, department)}
     courses = {c.id: c for c in directory.list_courses(db, department)}
     capture_devices = {d.id: d for d in devices.list_devices(db, department)}
@@ -472,7 +490,38 @@ def get_imported(db: Database, department: str, session_id: int) -> ImportedClas
         tuple(sorted(imported_marks, key=lambda m: (m.student.matric_number, m.student.id))),
         _paper_of(row),
         _void_of(row),
+        _paper_duplicates(of_course).get(row["id"]),
     )
+
+
+def _paper_duplicates(rows: list[sqlite3.Row]) -> dict[int, PaperDuplicate]:
+    """Each imported Class Session among `rows` whose lecture was also typed in from its
+    paper sheet alone, by its id: the Paper Duplicate the HOD has yet to void one of."""
+    alone = [
+        r
+        for r in rows
+        if r["capture_device_id"] is None
+        and r["paper_reason"] is not None
+        and r["void_reason"] is None
+    ]
+    found: dict[int, PaperDuplicate] = {}
+    for r in rows:
+        if r["capture_device_id"] is None or r["void_reason"] is not None:
+            continue
+        opened_at = datetime.fromisoformat(r["opened_at"])
+        closed_at = datetime.fromisoformat(r["closed_at"])
+        for p in alone:
+            paper_opened = datetime.fromisoformat(p["opened_at"])
+            paper_closed = datetime.fromisoformat(p["closed_at"])
+            if (
+                p["semester_id"] == r["semester_id"]
+                and p["course_id"] == r["course_id"]
+                and paper_opened < closed_at
+                and opened_at < paper_closed
+            ):
+                found[r["id"]] = PaperDuplicate(p["id"], paper_opened, paper_closed)
+                break
+    return found
 
 
 def _paper_of(row: sqlite3.Row) -> Paper | None:
@@ -562,6 +611,7 @@ class HeldClassSession:
     marks: tuple[HeldMark, ...]
     paper: Paper | None
     void: Void | None
+    paper_duplicate_of: PaperDuplicate | None
 
 
 def held_class_sessions(db: Database, department: str, semester_id: int) -> list[HeldClassSession]:
@@ -587,6 +637,7 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
                 m["student_id"], m["status"], m["method"], m["manual_reason"], bool(m["on_paper"])
             )
         )
+    duplicates = _paper_duplicates(rows)
     return [
         HeldClassSession(
             r["id"],
@@ -597,6 +648,7 @@ def held_class_sessions(db: Database, department: str, semester_id: int) -> list
             tuple(by_session.get(r["id"], ())),
             _paper_of(r),
             _void_of(r),
+            duplicates.get(r["id"]),
         )
         for r in rows
     ]

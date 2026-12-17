@@ -96,6 +96,36 @@ describe("AttendanceSummary", () => {
     expect(flag.textContent).toContain("the laptop's clock went back");
   });
 
+  it("shows a Class Session counted twice because its paper sheet was typed in alone", async () => {
+    const [com111, com112] = SUMMARY.courses;
+    centralPcAnswers([
+      200,
+      {
+        ...SUMMARY,
+        courses: [
+          {
+            ...com111,
+            flagged_class_sessions: [],
+            paper_duplicates: [
+              {
+                id: 12,
+                opened_at: local(13, 9, 0),
+                paper_class_session: { id: 11, opened_at: local(13, 8, 50) },
+              },
+            ],
+          },
+          com112,
+        ],
+      },
+    ]);
+    render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });
+
+    const note = await screen.findByRole("note");
+    expect(note.textContent?.replace(/\s+/g, " ")).toMatch(
+      /Paper Duplicate, the Class Session of 13 Jan 2027, 09:00: its paper sheet was also typed in alone, as the Class Session of 13 Jan 2027, 08:50\. The lecture counts twice until you void one of them\./,
+    );
+  });
+
   it("says when a Course has no Students registered", async () => {
     centralPcAnswers([200, SUMMARY]);
     render(AttendanceSummary, { semester: SEMESTER, onFix: vi.fn(), onBack: vi.fn() });

@@ -26,6 +26,7 @@ describe("heldLineNote", () => {
     paper: false,
     void: null,
     corrections: 0,
+    paper_duplicate_of: null,
   };
 
   it("counts those Present", () => {
@@ -42,6 +43,17 @@ describe("heldLineNote", () => {
   it("names a make-up Class Session outside the Timetable", () => {
     expect(heldLineNote({ ...line, outside_timetable: true })).toBe(
       "2 of 3 Present, outside the Timetable",
+    );
+  });
+
+  it("names the paper sheet of the same lecture, typed in alone", () => {
+    const paper = {
+      id: 7,
+      opened_at: new Date(2027, 0, 11, 8, 50).toISOString(),
+      closed_at: new Date(2027, 0, 11, 10, 0).toISOString(),
+    };
+    expect(heldLineNote({ ...line, paper_duplicate_of: paper })).toBe(
+      "2 of 3 Present, counted twice: also typed in on paper for 11 Jan 2027, 08:50",
     );
   });
 

@@ -141,6 +141,14 @@ h1 {
   color: var(--muted);
 }
 
+/* A warning the HOD should act on: a Timing Flag, a Paper Duplicate, a Void Class Session. */
+.flag {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 6px solid var(--red);
+  background: var(--red-wash);
+}
+
 /* An empty register says what to do next. */
 .empty {
   margin: 0;

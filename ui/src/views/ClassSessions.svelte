@@ -96,13 +96,20 @@
   Open a Class Session to correct a mark, void it if it was opened by mistake, or type in the paper
   sheet of a lecture the laptop didn't finish.
 </p>
+{#if lines.some((line) => line.paper_duplicate_of)}
+  <p class="flag" role="note">
+    A Class Session marked "counted twice" was imported after its lecture's paper sheet was typed in
+    alone. Void one of the two. To keep the laptop's scans, void the paper one, then open the
+    imported one and finish it on paper.
+  </p>
+{/if}
 
 {#if lines.length === 0}
   <p class="empty">No Class Sessions yet. Import Session Files, or type in a paper sheet below.</p>
 {:else}
   <ul class="register">
     {#each lines as line (line.id)}
-      <li class:void={line.void}>
+      <li class:void={line.void} class:duplicate={line.paper_duplicate_of}>
         <button type="button" onclick={() => onOpen(line.id)}>
           <span class="line-name">
             {line.course.code}<span class="line-detail">{formatDateTime(line.opened_at)}</span>
@@ -180,6 +187,15 @@
 </form>
 
 <style>
+  .flag {
+    margin: 0 0 1.5rem;
+  }
+
+  /* Counted twice until the HOD voids one of the two. */
+  .duplicate .line-note {
+    color: var(--red);
+  }
+
   .void .line-name {
     color: var(--muted);
     text-decoration: line-through;

@@ -499,3 +499,35 @@ def test_a_make_up_lecture_stays_marked_outside_the_timetable_after_import(
     assert line["outside_timetable"] is True
     again = central_pc.get(f"/api/held-class-sessions/{held['id']}", headers=hod).json()
     assert again["outside_timetable"] is True
+
+
+def test_the_class_sessions_list_flags_one_imported_after_its_lecture_was_typed_in_on_paper(
+    central_pc, hod, capture_device, lecture, clock
+):
+    session = opened(capture_device, lecture)
+    clock.advance(minutes=90)
+    close(capture_device, session)
+    clock.advance(hours=2)
+    paper = enter_paper(central_pc, hod, lecture, [lecture["ngozi"]]).json()
+    scanned = imported(central_pc, hod, session_file(capture_device, session))["class_session"]
+
+    listed = {
+        s["id"]: s["paper_duplicate_of"]
+        for s in central_pc.get(
+            f"/api/semesters/{lecture['semester']}/held-class-sessions", headers=hod
+        ).json()
+    }
+
+    assert listed == {
+        scanned["id"]: {
+            "id": paper["id"],
+            "opened_at": paper["opened_at"],
+            "closed_at": paper["closed_at"],
+        },
+        paper["id"]: None,
+    }
+    void(central_pc, hod, scanned["id"], "Typed in on paper already")
+    after = central_pc.get(
+        f"/api/semesters/{lecture['semester']}/held-class-sessions", headers=hod
+    ).json()
+    assert [s["paper_duplicate_of"] for s in after] == [None, None]

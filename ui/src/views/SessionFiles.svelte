@@ -15,7 +15,7 @@
   } from "../lib/api";
   import { formatDateTime, formatTime } from "../lib/dates";
   import { say } from "../lib/notice.svelte";
-  import { importedMessage, timingFlagText } from "../lib/sessionFiles";
+  import { importedMessage, paperDuplicateText, timingFlagText } from "../lib/sessionFiles";
 
   let { onBack }: { onBack: () => void } = $props();
 
@@ -88,6 +88,9 @@
     {#each last.timing_flags as flag (flag)}
       <p class="flag" role="note">Timing flagged: {timingFlagText(flag)}</p>
     {/each}
+    {#if last.paper_duplicate_of}
+      <p class="flag" role="note">Paper Duplicate: {paperDuplicateText(last.paper_duplicate_of)}</p>
+    {/if}
     <ul class="register">
       {#each last.marks as mark (mark.student.id)}
         <li>
@@ -159,13 +162,6 @@
   .imported h2,
   .imported .hint {
     margin: 0;
-  }
-
-  .flag {
-    margin: 0;
-    padding: 0.75rem 1rem;
-    border-left: 6px solid var(--red);
-    background: var(--red-wash);
   }
 
   .absent {
