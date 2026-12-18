@@ -1,6 +1,6 @@
 # plan.md: where everything lives
 
-The v1 spec is [issue #2](https://github.com/developedbyjerry/nkfi-facial-attendance/issues/2), and its tickets are issues #4–#18, plus #28 (the Timetable). GitHub is the only copy of both. This file maps them onto the folder layout. Read it before adding a file, and update it in the same PR when the layout changes.
+The v1 spec is [issue #2](https://github.com/developedbyjerry/nkfi-facial-attendance/issues/2), and its tickets are issues #4–#18, plus #28 (the Timetable) and #40 (a #14 follow-up). GitHub is the only copy of both. This file maps them onto the folder layout. Read it before adding a file, and update it in the same PR when the layout changes.
 
 Background: [`intent/intent.md`](intent/intent.md) (what v1 must do), [`GLOSSARY.md`](GLOSSARY.md) (the words), [`docs/adr/`](docs/adr/) (decisions that are hard to reverse).
 
@@ -120,7 +120,7 @@ Dependency rules:
 | #8 ✅ | Capture Device registration, Capture Pack | `devices/`, `machine/` (Capture Device role), `directory/` and `enrollment/` (what a pack holds) |
 | #9 ✅ | Run a Class Session | `class_sessions/`, `face/matcher.py`, `devices/` (the pack carries the Lecturer PIN's hash) |
 | #10 ✅ | Head-turn Liveness Check | `face/liveness.py`, `class_sessions/` scanning, `components/ScanPrompt.svelte` |
-| #11 | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
+| #11 ✅ | Uncertain matches, unknown faces, Manual Marks | `class_sessions/`, `face/matcher.py`, `components/MatchConfirmation.svelte` |
 | #12 ✅ | Session File handover | `session_files/`, `class_sessions/` (each Class Session's identity), `devices/crypto.py` (the signing key), `views/SessionFiles.svelte` |
 | #13 ✅ | Attendance Rate, Exam Eligibility | `reports/`, `session_files/` (the imported Class Sessions as attendance counts them), `directory/` (a Department's Students on other Departments' Courses, ADR-0004), `views/Attendance.svelte`, `views/AttendanceSummary.svelte` |
 | #14 ✅ | Corrections, Void and Paper Class Sessions | `corrections/`, `session_files/` (void and paper state, and the writes corrections asks for), `timetable/` (whether a time is timetabled, shared with `class_sessions/`), `reports/` (voids, paper and Corrections in the summary), `views/ClassSessions.svelte`, `views/HeldClassSession.svelte`, `components/StudentChecklist.svelte` |
